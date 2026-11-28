@@ -1,5 +1,29 @@
 # yaml-language-server: $schema=layouts.schema.json
 layouts:
+  - id: mini
+    name: Stream Deck Mini
+    source: { vendorId: 0x0fd9, productId: 0x0063 }
+    device: { protocol: v1, columns: 3, keySize: 80 }
+    width: 3.72
+    height: 2.24
+    elements:
+      - { type: key, count: 6, columns: 3, x: 0, y: 0, width: 1, height: 1, gapX: 0.24, gapY: 0.24 }
+  - id: mini-2022
+    name: Stream Deck Mini (2022)
+    source: { vendorId: 0x0fd9, productId: 0x0090 }
+    device: { protocol: v1, columns: 3, keySize: 80 }
+    width: 3.72
+    height: 2.24
+    elements:
+      - { type: key, count: 6, columns: 3, x: 0, y: 0, width: 1, height: 1, gapX: 0.24, gapY: 0.24 }
+  - id: mini-discord
+    name: Stream Deck Mini Discord Edition
+    source: { vendorId: 0x0fd9, productId: 0x00b3 }
+    device: { protocol: v1, columns: 3, keySize: 80 }
+    width: 3.72
+    height: 2.24
+    elements:
+      - { type: key, count: 6, columns: 3, x: 0, y: 0, width: 1, height: 1, gapX: 0.24, gapY: 0.24 }
   - id: plus
     name: Stream Deck +
     source: { vendorId: 0x0fd9, productId: 0x0084 }
