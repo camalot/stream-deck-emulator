@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"bytes"
 	"fmt"
 	"math"
 	"strings"
@@ -22,15 +23,15 @@ const testLayout = `layouts:
 `
 
 func TestDefaultLayouts(t *testing.T) {
-	layouts, err := DefaultLayouts()
+	cat, err := DefaultCatalog()
 	if err != nil {
 		t.Fatal(err)
 	}
 	byID := map[string]Layout{}
-	for _, l := range layouts {
+	for _, l := range cat.Layouts {
 		byID[l.ID] = l
 	}
-	for _, m := range deck.Models() {
+	for _, m := range cat.Models {
 		if l, ok := byID[m.ID]; !ok || l.SourceID != m.ID {
 			t.Errorf("missing stock view of %s", m.ID)
 		}
@@ -77,13 +78,30 @@ func TestDefaultLayouts(t *testing.T) {
 	}
 }
 
+// resolveWithDefaults parses text, merges it over the bundled layouts and resolves.
+func resolveWithDefaults(text string) (Catalog, error) {
+	base, err := DefaultLayouts()
+	if err != nil {
+		return Catalog{}, err
+	}
+	custom, err := ParseLayouts(strings.NewReader(text))
+	if err != nil {
+		return Catalog{}, err
+	}
+	merged, err := MergeLayouts(base, custom)
+	if err != nil {
+		return Catalog{}, err
+	}
+	return Resolve(merged)
+}
+
 func TestParseLayouts(t *testing.T) {
-	layouts, err := ParseLayouts(strings.NewReader(testLayout), deck.Models())
+	cat, err := resolveWithDefaults(testLayout)
 	if err != nil {
 		t.Fatal(err)
 	}
-	l := layouts[0]
-	if l.SourceID != "plus" || len(l.Elements) != 13 || l.Elements[7].Index != 7 || l.Elements[7].X != 7 {
+	l := cat.Layouts[len(cat.Layouts)-1]
+	if l.ID != "custom-plus" || l.SourceID != "plus" || len(l.Elements) != 13 || l.Elements[7].Index != 7 || l.Elements[7].X != 7 {
 		t.Errorf("expanded layout: %+v", l)
 	}
 	for name, text := range map[string]string{
@@ -92,7 +110,6 @@ func TestParseLayouts(t *testing.T) {
 		"ambiguous source":   strings.Replace(testLayout, "0x0084", "0x00b9", 1),
 		"missing source":     strings.Replace(testLayout, "vendorId: 0x0fd9, ", "", 1),
 		"invalid id":         strings.Replace(testLayout, "custom-plus", "../bad", 1),
-		"reserved id":        strings.Replace(testLayout, "custom-plus", "neo", 1),
 		"empty name":         strings.Replace(testLayout, "name: Custom Plus", `name: ""`, 1),
 		"missing control":    strings.Replace(testLayout, "count: 4", "count: 3", 1),
 		"bad index":          strings.Replace(testLayout, "type: dial,", "type: dial, index: 4,", 1),
@@ -110,12 +127,119 @@ func TestParseLayouts(t *testing.T) {
 		"duplicate id":       testLayout + strings.TrimPrefix(testLayout, "layouts:\n"),
 		"multiple documents": testLayout + "---\n" + testLayout,
 		"oversized":          testLayout + strings.Repeat(" ", 1<<20),
+		"disable unknown":    "layouts:\n  - {id: nope, enabled: false}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := ParseLayouts(strings.NewReader(text), deck.Models()); err == nil {
+			if _, err := resolveWithDefaults(text); err == nil {
 				t.Fatal("invalid layout accepted")
 			}
 		})
+	}
+}
+
+const customDevice = `layouts:
+  - id: my-deck
+    name: My Deck
+    source: {vendorId: 0x0fd9, productId: 0xf123}
+    device: {columns: 4, keySize: 64, panel: {w: 300, h: 200}, strip: {w: 256, h: 40}, rotated: true, unitInfoTail: [1, 2]}
+    width: 4
+    height: 4
+    elements:
+      - {type: key, count: 8, columns: 4, x: 0, y: 0, width: 1, height: 1}
+      - {type: strip, x: 0, y: 2, width: 4, height: 1}
+      - {type: dial, count: 2, x: 0, y: 3, width: 1, height: 1, gapX: 1}
+`
+
+func TestCustomDevice(t *testing.T) {
+	cat, err := resolveWithDefaults(customDevice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := cat.Models[len(cat.Models)-1]
+	if m.ID != "my-deck" || m.Name != "My Deck" || m.ProductID != 0xf123 || m.VendorID != 0x0fd9 || m.Rows != 2 || m.Cols != 4 ||
+		m.Dials != 2 || m.Strip != (deck.Size{W: 256, H: 40}) || !m.Rotated || m.KeySize != 64 {
+		t.Errorf("model: %+v", m)
+	}
+	if want := []byte{2, 4, 64, 0, 64, 0, 44, 1, 200, 0, 1, 2}; !bytes.Equal(m.Features[0x08], want) {
+		t.Errorf("unit info %v, want %v", m.Features[0x08], want)
+	}
+	if m.Serial != fmt.Sprintf("EMU%011d", len(cat.Models)) {
+		t.Errorf("serial %q", m.Serial)
+	}
+	if l := cat.Layouts[len(cat.Models)-1]; l.ID != "my-deck" || l.SourceID != "my-deck" {
+		t.Errorf("device layout: %+v", l)
+	}
+	for name, text := range map[string]string{
+		"strip without size":    strings.Replace(customDevice, "strip: {w: 256, h: 40}, ", "", 1),
+		"size without strip":    strings.Replace(customDevice, "{type: strip, x: 0, y: 2, width: 4, height: 1}", "{type: dial, index: 2, x: 0, y: 2, width: 1, height: 1}", 1),
+		"columns do not divide": strings.Replace(customDevice, "columns: 4, keySize", "columns: 3, keySize", 1),
+		"vendor needs maker":    strings.Replace(customDevice, "0x0fd9", "0x1234", 1),
+		"bad knob placement":    strings.Replace(customDevice, "rotated: true", "knobPlacement: left", 1),
+		"serial clash":          strings.Replace(customDevice, "device: {", "device: {serial: EMU00000000001, ", 1),
+		"huge key size":         strings.Replace(customDevice, "keySize: 64", "keySize: 70000", 1),
+		"unknown device field":  strings.Replace(customDevice, "rotated: true", "spinning: true", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := resolveWithDefaults(text); err == nil {
+				t.Fatal("invalid device accepted")
+			}
+		})
+	}
+}
+
+func TestDisabledDevices(t *testing.T) {
+	cat, err := resolveWithDefaults("layouts:\n  - {id: plus-xl, enabled: false}\n  - {id: neo, enabled: false}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range cat.Models {
+		if m.ID == "plus-xl" || m.ID == "neo" {
+			t.Errorf("%s still emulated", m.ID)
+		}
+	}
+	for _, l := range cat.Layouts {
+		if l.ID == "plus-xl" || l.ID == "plus-xl-studio" || l.ID == "neo" {
+			t.Errorf("%s still listed", l.ID)
+		}
+	}
+	// Disabling a view alone keeps its device.
+	cat, err = resolveWithDefaults("layouts:\n  - {id: plus-xl-studio, enabled: false}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cat.Models) != len(defaultModels(t)) || len(cat.Layouts) != len(cat.Models) {
+		t.Errorf("%d models, %d layouts", len(cat.Models), len(cat.Layouts))
+	}
+	every := "layouts:\n"
+	for _, m := range defaultModels(t) {
+		every += "  - {id: " + m.ID + ", enabled: false}\n"
+	}
+	if _, err := resolveWithDefaults(every); err == nil {
+		t.Error("no enabled devices accepted")
+	}
+}
+
+func TestBundledDeviceIdentity(t *testing.T) {
+	byID := map[string]deck.Model{}
+	for _, m := range defaultModels(t) {
+		byID[m.ID] = m
+	}
+	plus := byID["plus"]
+	if want := []byte{2, 4, 120, 0, 120, 0, 0x20, 3, 0xe0, 1, 4, 5, 1, 4, 4}; !bytes.Equal(plus.Features[0x08], want) {
+		t.Errorf("plus unit info %v", plus.Features[0x08])
+	}
+	if plus.Serial != "EMU00000000001" || plus.Dials != 4 || plus.Strip != (deck.Size{W: 800, H: 100}) {
+		t.Errorf("plus: %+v", plus)
+	}
+	g := byID["galleon-100"]
+	if g.VendorID != 0x1b1c || g.Manufacturer != "Corsair" || g.FirmwareAP2 != "3.06.006" || g.KnobPlacement != "above" || g.Rows != 4 || g.Cols != 3 {
+		t.Errorf("galleon: %+v", g)
+	}
+	if m := byID["module-15-vert"]; m.ProductID != 0x00b9 || m.Rows != 5 || m.Cols != 3 {
+		t.Errorf("module-15-vert: %+v", m)
+	}
+	if m := byID["pedal"]; m.Keys() != 3 || m.KeySize != 0 {
+		t.Errorf("pedal: %+v", m)
 	}
 }
 
@@ -124,13 +248,16 @@ func TestMergeLayouts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	custom, err := ParseLayouts(strings.NewReader(testLayout), deck.Models())
+	custom, err := ParseLayouts(strings.NewReader(testLayout))
 	if err != nil {
 		t.Fatal(err)
 	}
 	replacement := custom[0]
 	replacement.ID = "plus"
-	got := MergeLayouts(base, []Layout{replacement, custom[0]})
+	got, err := MergeLayouts(base, []Layout{replacement, custom[0]})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(got) != len(base)+1 || got[0].Name != "Custom Plus" || got[len(got)-1].ID != "custom-plus" || base[0].Name == "Custom Plus" {
 		t.Fatalf("merge changed base or lost layouts: %v", got)
 	}
@@ -156,5 +283,42 @@ func TestLayoutAPIAndSharedDevice(t *testing.T) {
 	}
 	if strings.Join(r.linker.calls, ",") != "connect plus-xl,disconnect plus-xl" {
 		t.Errorf("source connection: %v", r.linker.calls)
+	}
+}
+
+func TestProtocolV1(t *testing.T) {
+	byID := map[string]deck.Model{}
+	for _, m := range defaultModels(t) {
+		byID[m.ID] = m
+	}
+	for id, rc := range map[string][2]int{"module-6": {2, 3}, "module-6-vert": {3, 2}} {
+		m, ok := byID[id]
+		if !ok || m.Protocol != "v1" || m.ProductID != 0x00b8 || m.Rows != rc[0] || m.Cols != rc[1] || m.KeySize != 80 || m.Features != nil {
+			t.Errorf("%s: %+v", id, m)
+		}
+	}
+	for name, text := range map[string]string{
+		"v1 with dials":    strings.Replace(customDevice, "columns: 4,", "protocol: v1, columns: 4,", 1),
+		"unknown protocol": strings.Replace(customDevice, "columns: 4,", "protocol: v3, columns: 4,", 1),
+	} {
+		if _, err := resolveWithDefaults(text); err == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+	if _, err := resolveWithDefaults(strings.Replace(customDevice, "columns: 4,", "protocol: v2, columns: 4,", 1)); err != nil {
+		t.Errorf("v2 rejected: %v", err)
+	}
+	mini := `layouts:
+  - id: my-mini
+    name: My Mini
+    source: {vendorId: 0x0fd9, productId: 0x0063}
+    device: {protocol: v1, columns: 3, keySize: 80}
+    width: 3
+    height: 2
+    elements:
+      - {type: key, count: 6, columns: 3, x: 0, y: 0, width: 1, height: 1}
+`
+	if cat, err := resolveWithDefaults(mini); err != nil || cat.Models[len(cat.Models)-1].Protocol != "v1" {
+		t.Errorf("custom mini: %v", err)
 	}
 }

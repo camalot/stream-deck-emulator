@@ -11,12 +11,12 @@ import (
 )
 
 func TestLoadLayouts(t *testing.T) {
-	base, err := loadLayouts("")
-	if err != nil || len(base) == 0 {
+	base, err := loadCatalog("")
+	if err != nil || len(base.Layouts) == 0 || len(base.Models) == 0 {
 		t.Fatalf("bundled: %v", err)
 	}
 	path := filepath.Join(t.TempDir(), "layouts.yaml")
-	if _, err := loadLayouts(path); err == nil {
+	if _, err := loadCatalog(path); err == nil {
 		t.Fatal("missing file accepted")
 	}
 	for _, text := range []string{
@@ -26,7 +26,7 @@ func TestLoadLayouts(t *testing.T) {
 		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := loadLayouts(path); err == nil || !strings.Contains(err.Error(), "-layouts") {
+		if _, err := loadCatalog(path); err == nil || !strings.Contains(err.Error(), "-layouts") {
 			t.Fatalf("invalid file: %v", err)
 		}
 	}
@@ -42,9 +42,40 @@ func TestLoadLayouts(t *testing.T) {
 	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	got, err := loadLayouts(path)
-	if err != nil || len(got) != len(base)+1 || got[len(got)-1].SourceID != "xl" {
+	got, err := loadCatalog(path)
+	if err != nil || len(got.Layouts) != len(base.Layouts)+1 || got.Layouts[len(got.Layouts)-1].SourceID != "xl" || len(got.Models) != len(base.Models) {
 		t.Fatalf("external file not merged: %v, %v", got, err)
+	}
+	text = `layouts:
+  - id: pedal
+    enabled: false
+  - id: my-deck
+    name: My Deck
+    source: {vendorId: 0x0fd9, productId: 0xf123}
+    device: {columns: 2, keySize: 72}
+    width: 3
+    height: 1
+    elements:
+      - {type: key, count: 4, columns: 4, x: 0, y: 0, width: 0.7, height: 1, gapX: 0.04}
+`
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err = loadCatalog(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, m := range got.Models {
+		ids = append(ids, m.ID)
+	}
+	if slices.Contains(ids, "pedal") || ids[len(ids)-1] != "my-deck" || len(ids) != len(base.Models) {
+		t.Fatalf("custom device or hidden stock device wrong: %v", ids)
+	}
+	for _, l := range got.Layouts {
+		if l.ID == "pedal" {
+			t.Fatal("disabled layout still listed")
+		}
 	}
 }
 

@@ -30,8 +30,10 @@ func TestModels(t *testing.T) {
 		{"mk2", 0x0080, 15, 72, true},
 		{"xl", 0x006c, 32, 96, true},
 		{"plus-xl", 0x00c6, 36, 120, false},
-		{"module", 0x00b9, 15, 72, true},
-		{"module-vert", 0x00b9, 15, 72, true},
+		{"module-15", 0x00b9, 15, 72, true},
+		{"module-15-vert", 0x00b9, 15, 72, true},
+		{"module-32", 0x00ba, 32, 96, true},
+		{"module-32-vert", 0x00ba, 32, 96, true},
 		{"studio", 0x00aa, 32, 144, false},
 		{"pedal", 0x0086, 3, 0, false},
 		{"galleon-100", 0x2b18, 12, 120, false},
@@ -66,7 +68,7 @@ func TestModels(t *testing.T) {
 
 func TestModelGeometry(t *testing.T) {
 	want := map[string][2]int{
-		"xl": {4, 8}, "plus-xl": {4, 9}, "module": {3, 5}, "module-vert": {5, 3},
+		"xl": {4, 8}, "plus-xl": {4, 9}, "module-15": {3, 5}, "module-15-vert": {5, 3}, "module-32": {4, 8}, "module-32-vert": {8, 4},
 		"studio": {2, 16}, "pedal": {1, 3},
 		"galleon-100": {4, 3},
 	}
@@ -156,8 +158,8 @@ func TestGalleon100Inputs(t *testing.T) {
 func TestProductIDsAreUnique(t *testing.T) {
 	seen := map[uint16]string{}
 	for _, m := range Models() {
-		// module and module-vert share the same product ID, so skip the uniqueness check for them
-		if m.ID == "module" || m.ID == "module-vert" {
+		// each module and its vertical variant share a product ID
+		if strings.HasSuffix(m.ID, "-vert") {
 			continue
 		}
 		if other, ok := seen[m.ProductID]; ok {

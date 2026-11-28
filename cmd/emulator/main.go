@@ -34,16 +34,10 @@ var (
 )
 
 func main() {
-	models := deck.Models()
-	ids := make([]string, len(models))
-	for i, m := range models {
-		ids[i] = m.ID
-	}
-
 	usbipAddr := flag.String("usbip", "127.0.0.1:3240", "USB/IP listen address")
 	uiAddr := flag.String("ui", "127.0.0.1:8484", "web UI listen address")
 	cliPath := flag.String("usbip-cli", "", "path of the usbip client (default: PATH, then the usbip-win2 install directory)")
-	connect := flag.String("connect", "", "comma-separated models to connect at start: "+strings.Join(ids, ", "))
+	connect := flag.String("connect", "", "comma-separated device ids to connect at start (see the layouts YAML for the available ids)")
 	layoutPath := flag.String("layouts", "", "YAML file adding or replacing browser and kiosk layouts")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
@@ -53,9 +47,14 @@ func main() {
 		return
 	}
 
-	layouts, err := loadLayouts(*layoutPath)
+	catalog, err := loadCatalog(*layoutPath)
 	if err != nil {
 		log.Fatal(err)
+	}
+	models, layouts := catalog.Models, catalog.Layouts
+	ids := make([]string, len(models))
+	for i, m := range models {
+		ids[i] = m.ID
 	}
 	auto, err := parseConnect(*connect, ids)
 	if err != nil {
@@ -134,27 +133,35 @@ func main() {
 	}
 }
 
-func loadLayouts(path string) ([]ui.Layout, error) {
+// loadCatalog resolves the bundled layouts merged with the optional file at
+// path, which adds, replaces or disables entries by id.
+func loadCatalog(path string) (ui.Catalog, error) {
 	layouts, err := ui.DefaultLayouts()
 	if err != nil {
-		return nil, err
+		return ui.Catalog{}, err
 	}
-	if path == "" {
-		return layouts, nil
+	if path != "" {
+		f, err := os.Open(path) // #nosec G304 -- The operator explicitly selects the configuration file via -layouts.
+		if err != nil {
+			return ui.Catalog{}, fmt.Errorf("-layouts: %w", err)
+		}
+		custom, parseErr := ui.ParseLayouts(f)
+		closeErr := f.Close()
+		if parseErr != nil {
+			return ui.Catalog{}, fmt.Errorf("-layouts %q: %w", path, parseErr)
+		}
+		if closeErr != nil {
+			return ui.Catalog{}, fmt.Errorf("-layouts %q: %w", path, closeErr)
+		}
+		if layouts, err = ui.MergeLayouts(layouts, custom); err != nil {
+			return ui.Catalog{}, fmt.Errorf("-layouts %q: %w", path, err)
+		}
 	}
-	f, err := os.Open(path) // #nosec G304 -- The operator explicitly selects the configuration file via -layouts.
-	if err != nil {
-		return nil, fmt.Errorf("-layouts: %w", err)
+	catalog, err := ui.Resolve(layouts)
+	if err != nil && path != "" {
+		err = fmt.Errorf("-layouts %q: %w", path, err)
 	}
-	custom, parseErr := ui.ParseLayouts(f, deck.Models())
-	closeErr := f.Close()
-	if parseErr != nil {
-		return nil, fmt.Errorf("-layouts %q: %w", path, parseErr)
-	}
-	if closeErr != nil {
-		return nil, fmt.Errorf("-layouts %q: %w", path, closeErr)
-	}
-	return ui.MergeLayouts(layouts, custom), nil
+	return catalog, err
 }
 
 // parseConnect splits the -connect value into model ids, dropping blanks

@@ -15,20 +15,24 @@ It is built for plugin developers who do not own every model.
 
 ## Supported Models
 
-| Model                              | Id            | Emulated                                           |
-| ---------------------------------- | ------------- | -------------------------------------------------- |
-| Stream Deck +                      | `plus`        | 8 keys, 4 dials, touch strip                       |
-| Stream Deck Neo                    | `neo`         | 8 keys, 2 touch keys, info screen                  |
-| Stream Deck MK.2                   | `mk2`         | 15 keys                                            |
-| Stream Deck XL                     | `xl`          | 32 keys (8x4)                                      |
-| Stream Deck + XL                   | `plus-xl`     | 36 keys (9x4), 6 dials, touch strip                |
-| Stream Deck Module                 | `module`      | 15 keys (5x3)                                      |
-| Stream Deck Module Vertical        | `module-vert` | 15 keys (3x5), same product id as Module           |
-| Stream Deck Studio                 | `studio`      | 32 keys (16x2), 2 dials at the left and right      |
-| Stream Deck Pedal                  | `pedal`       | 3 keys, no displays                                |
+| Model | Id | Emulated |
+| --- | --- | --- |
+| Stream Deck + | `plus` | 8 keys, 4 dials, touch strip |
+| Stream Deck Neo | `neo` | 8 keys, 2 touch keys, info screen |
+| Stream Deck MK.2 | `mk2` | 15 keys |
+| Stream Deck XL | `xl` | 32 keys (8x4) |
+| Stream Deck + XL | `plus-xl` | 36 keys (9x4), 6 dials, touch strip |
+| Stream Deck Module (6 Keys) | `module-6` | 6 keys (3x2), v1 (Mini) protocol |
+| Stream Deck Module (6 Keys) Vertical | `module-6-vert` | 6 keys (2x3), v1 (Mini) protocol, same product id as Module (6 Keys) |
+| Stream Deck Module (15 Keys) | `module-15` | 15 keys (5x3) |
+| Stream Deck Module (15 Keys) Vertical | `module-15-vert` | 15 keys (3x5), same product id as Module |
+| Stream Deck Module (32 Keys) | `module-32` | 32 keys (8x4) |
+| Stream Deck Module (32 Keys) Vertical | `module-32-vert` | 32 keys (4x8), same product id as Module |
+| Stream Deck Studio | `studio` | 32 keys (16x2), 2 dials at the left and right |
+| Stream Deck Pedal | `pedal` | 3 keys, no displays |
 | Corsair Galleon 100 (experimental) | `galleon-100` | 12 keys (3x4), 2 dials above a 720x384 touchscreen |
 
-All models speak the v2 protocol. The original Stream Deck and the Mini use the older v1 protocol and are not emulated yet.
+Most models speak the v2 protocol. The 6-key modules use the Mini family's v1 protocol (BMP key images, 65 byte input report), implemented from [Elgato's HID documentation](https://docs.elgato.com/streamdeck/hid/mini) and not compared with a real device. The original 15-key Stream Deck's v1 variant is not emulated yet.
 
 ## Features
 
@@ -62,7 +66,9 @@ and embedded in the executable. The dropdown also includes **Stream Deck + XL
 and three dials stacked vertically on each side. Open `/kiosk/plus-xl-studio`
 to use that layout in kiosk mode.
 
-Layouts are **views of a source device**, not new USB devices. Switching between
+A layout with a `device:` block **defines an emulated USB device**; every such
+entry in the YAML is one device (see [Custom devices](#custom-devices)). A layout
+without one is a **view of a source device**. Switching between
 the stock + XL and its Studio layout shares the connection, images and input
 state. The Stream Deck application still sees the original + XL with its original
 USB identity, key order, six dials and 1200x100 touch strip.
@@ -109,12 +115,13 @@ layouts:
 ```
 
 - `id`: unique lowercase letters/numbers separated by hyphens; used in the
-  kiosk URL and saved dropdown selection. Stock model IDs are reserved for views
-  of that model.
+  kiosk URL and saved dropdown selection. A layout that defines a device also
+  names it: its ID is the device ID used by `-connect` and `/api/devices/<id>`.
 - `name`: the displayed dropdown label.
-- `source.vendorId` / `source.productId`: the known device's USB IDs, as hex
+- `source.vendorId` / `source.productId`: the device's USB IDs (for a view, the
+  device it shows), as hex
   numbers (`0x0084`) or decimal integers. If multiple models have the same IDs,
-  add `source.modelId` to disambiguate (for example `module` / `module-vert`).
+  add `source.modelId` to disambiguate (for example `module-15` / `module-15-vert`).
 - Top-level `width` / `height`: canvas dimensions in arbitrary units.
 - `elements`: rectangles with `type`, `x`, `y`, `width`, `height`. Types are
   `key`, `dial`, `strip`, `screen` and `touchKey`. The top-left origin is `(0,0)`;
@@ -134,8 +141,60 @@ touches map back to its original pixel coordinates even when resized. `screen`
 is the Neo's non-touch info display. Invalid/ambiguous sources, unknown YAML
 fields, duplicate IDs/indices, incomplete mappings and invalid geometry cause a
 startup error rather than silently falling back. Files are limited to one YAML
-document and 1 MiB. USB protocol definitions remain in Go; YAML defines only
-presentation.
+document and 1 MiB.
+
+### Schema
+
+[`internal/ui/layouts.schema.json`](internal/ui/layouts.schema.json) is a JSON
+Schema (draft 2020-12) for the file. The running emulator serves it at
+`/layouts.schema.json`, so an editor with the YAML language server (for example
+VS Code with the Red Hat YAML extension) validates and completes your file when it
+starts with:
+
+```yaml
+# yaml-language-server: $schema=http://127.0.0.1:8484/layouts.schema.json
+layouts:
+  - id: my-deck
+```
+
+The schema checks field names, types and ranges. The emulator still enforces the
+cross-checks at startup: every control mapped exactly once, no overlaps, shapes
+inside the canvas, and unique serials.
+
+### Custom devices
+
+Add a `device:` block to a layout to define a new emulated device, or to replace a
+bundled one by reusing its ID. The key, dial and touch key counts, and whether
+there is a strip or screen, come from `elements`; `source` supplies the USB ids
+and `name` the USB product name.
+
+```yaml
+layouts:
+  - id: my-deck
+    name: My Deck
+    source: { vendorId: 0x0fd9, productId: 0xf123 }
+    device: { columns: 4, keySize: 72, rotated: true }
+    width: 5
+    height: 2
+    elements:
+      - { type: key, count: 8, columns: 4, x: 0, y: 0, width: 1, height: 1, gapX: 0.25, gapY: 0.25 }
+```
+
+`device` fields: `columns` (required; rows are keys / columns), `keySize` (key
+image edge in pixels, 0 for no displays), `panel` (`{w, h}`, defaults to the key
+grid), `strip` and `screen` (`{w, h}`, required exactly when a `strip` or `screen`
+element exists), `rotated`, `quarterTurn`, `knobPlacement` (`below` or `above`),
+`protocol` (`v2` by default, or `v1` for the Mini family: keys only, BMP key images; it takes no `panel`, `rotated`, `quarterTurn` or `knobPlacement`), `manufacturer` (required unless the vendor is Elgato's `0x0fd9`), `serial`
+(default `EMU` plus the device's position), `firmwareAP2` and `unitInfoTail`
+(trailing bytes of the unit info report). Product ids, key sizes and panel sizes
+you have not checked against hardware behave as the bundled guesses do.
+
+### Hiding devices
+
+Set `enabled: false` on an entry to hide it. In your `-layouts` file, an entry
+needs only the ID of a bundled one: `- { id: pedal, enabled: false }`. Hiding a
+device also hides its views and stops emulating it; at least one device must stay
+enabled.
 
 ## Limitations
 
@@ -193,8 +252,8 @@ Compare the output with the `unitInfo(...)` call of the model in `internal/deck/
 | `-usbip`     | `127.0.0.1:3240` | USB/IP listen address                                                                                  |
 | `-ui`        | `127.0.0.1:8484` | Web UI listen address                                                                                  |
 | `-usbip-cli` | search           | Path of the `usbip` client. By default the emulator looks on `PATH`, then in `C:\Program Files\USBip`. |
-| `-connect`   | none             | Models to connect at start, for example `-connect plus,neo`.                                           |
-| `-layouts`   | bundled          | YAML file adding or replacing browser/kiosk layouts.                                                   |
+| `-connect`   | none             | Device ids to connect at start, for example `-connect plus,neo`.                                       |
+| `-layouts`   | bundled          | YAML file adding, replacing or hiding devices and layouts.                                             |
 | `-version`   |                  | Print the version and exit.                                                                            |
 
 </details>

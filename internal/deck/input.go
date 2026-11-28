@@ -13,6 +13,15 @@ func (d *Device) SetKey(key int, down bool) error {
 		return ErrInput
 	}
 	d.keyDown[key] = down
+	if d.model.v1() {
+		r := make([]byte, v1InputReportSize)
+		r[0] = reportIDInput
+		for i, v := range d.keyDown {
+			r[1+i] = boolByte(v)
+		}
+		d.enqueue(r)
+		return nil
+	}
 	r := newInputReport(inputKeys, len(d.keyDown))
 	for i, v := range d.keyDown {
 		r[inputHeader+i] = boolByte(v)

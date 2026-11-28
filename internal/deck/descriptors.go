@@ -8,9 +8,20 @@ import (
 // reportDescriptor mirrors the layout of a Stream Deck MK.2 as seen through
 // HidP_GetCaps: one vendor usage on the Consumer page, one input report, one
 // output report and the feature reports. All models share it.
-var reportDescriptor = buildReportDescriptor()
+var reportDescriptor = buildReportDescriptor(inputReportSize, outputReportSize, featureReportSize, v2FeatureIDs())
 
-func buildReportDescriptor() []byte {
+// reportDescriptorV1 declares the Mini family's reports.
+var reportDescriptorV1 = buildReportDescriptor(v1InputReportSize, v1OutputReportSize, v1FeatureReportSize, v1FeatureIDs)
+
+func v2FeatureIDs() []byte {
+	var ids []byte
+	for id := byte(featureFirst); id <= featureLast; id++ {
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+func buildReportDescriptor(inputSize, outputSize, featureSize uint16, features []byte) []byte {
 	le := binary.LittleEndian
 	d := []byte{
 		itemUsagePage, usagePageConsumer,
@@ -27,10 +38,10 @@ func buildReportDescriptor() []byte {
 		d = le.AppendUint16(d, size-1)
 		d = append(d, itemReportID, id, mainTag, mainData)
 	}
-	report(reportIDInput, inputReportSize, itemInput, mainDataVarAbs)
-	report(reportIDOutput, outputReportSize, itemOutput, mainDataVarAbs)
-	for id := byte(featureFirst); id <= featureLast; id++ {
-		report(id, featureReportSize, itemFeature, mainDataArrayRel)
+	report(reportIDInput, inputSize, itemInput, mainDataVarAbs)
+	report(reportIDOutput, outputSize, itemOutput, mainDataVarAbs)
+	for _, id := range features {
+		report(id, featureSize, itemFeature, mainDataArrayRel)
 	}
 	return append(d, itemEndCollection)
 }
@@ -46,15 +57,21 @@ func (m Model) deviceDescriptor() []byte {
 	return append(d, stringManufacturer, stringProduct, stringSerial, numConfigurations)
 }
 
-func hidDescriptor() []byte {
+func hidDescriptor() []byte { return hidDescriptorFor(reportDescriptor) }
+
+func hidDescriptorFor(report []byte) []byte {
 	le := binary.LittleEndian
 	d := []byte{lenHIDDesc, descHID}
 	d = le.AppendUint16(d, bcdHID)
 	d = append(d, countryNone, numClassDescs, descReport)
-	return le.AppendUint16(d, clampUint16(len(reportDescriptor)))
+	return le.AppendUint16(d, clampUint16(len(report)))
 }
 
 func configDescriptor() []byte {
+	return configDescriptorFor(reportDescriptor, inputReportSize, outputReportSize)
+}
+
+func configDescriptorFor(report []byte, inputSize, outputSize uint16) []byte {
 	le := binary.LittleEndian
 	d := []byte{
 		lenConfigDesc, descConfiguration,
@@ -69,14 +86,14 @@ func configDescriptor() []byte {
 		classHID, 0, 0, // no subclass, no protocol
 		0, // iInterface
 	}
-	d = append(d, hidDescriptor()...)
+	d = append(d, hidDescriptorFor(report)...)
 	endpoint := func(address byte, packetSize uint16) {
 		d = append(d, lenEndpointDesc, descEndpoint, address, transferInterrupt)
 		d = le.AppendUint16(d, packetSize)
 		d = append(d, pollIntervalMs)
 	}
-	endpoint(endpointIn, inputReportSize)
-	endpoint(endpointOut, outputReportSize)
+	endpoint(endpointIn, inputSize)
+	endpoint(endpointOut, outputSize)
 	le.PutUint16(d[offConfigTotalLength:], clampUint16(len(d)))
 	return d
 }
@@ -102,4 +119,21 @@ func (m Model) stringDescriptor(index uint8) ([]byte, bool) {
 		d = le.AppendUint16(d, u)
 	}
 	return d, true
+}
+
+// reportDesc, hidDesc and configDesc return the descriptors for the model's protocol.
+func (m Model) reportDesc() []byte {
+	if m.v1() {
+		return reportDescriptorV1
+	}
+	return reportDescriptor
+}
+
+func (m Model) hidDesc() []byte { return hidDescriptorFor(m.reportDesc()) }
+
+func (m Model) configDesc() []byte {
+	if m.v1() {
+		return configDescriptorFor(reportDescriptorV1, v1InputReportSize, v1OutputReportSize)
+	}
+	return configDescriptor()
 }

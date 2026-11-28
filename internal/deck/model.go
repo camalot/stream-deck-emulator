@@ -2,6 +2,7 @@ package deck
 
 import (
 	"encoding/binary"
+	"fmt"
 	"math"
 )
 
@@ -16,8 +17,10 @@ func (s Size) Empty() bool { return s.W == 0 || s.H == 0 }
 // Model describes one Stream Deck variant. Everything a Device does that
 // differs between variants is derived from it.
 type Model struct {
-	ID        string
-	Name      string // USB product string
+	ID   string
+	Name string // USB product string
+	// Protocol is "v1" for the Mini family; empty or "v2" for everything else.
+	Protocol  string
 	ProductID uint16
 	Serial    string
 	// Zero values retain the Elgato identity used by existing models.
@@ -82,159 +85,78 @@ func features(unit []byte) map[byte][]byte {
 	}
 }
 
-var Plus = Model{
-	ID:        "plus",
-	Name:      "Stream Deck +",
-	ProductID: 0x0084,
-	Serial:    "EMU00000000001",
-	Rows:      2,
-	Cols:      4,
-	KeySize:   120,
-	Dials:     4,
-	Strip:     Size{W: 800, H: 100},
-	Features:  features(unitInfo(2, 4, 120, 800, 480, 0x04, 0x05, 0x01, 0x04, 0x04)),
+// Spec is a device definition from configuration. Rows follow from Keys and
+// Columns. Panel defaults to the key grid at KeySize.
+type Spec struct {
+	ID        string
+	Name      string
+	VendorID  uint16
+	ProductID uint16
+	// Manufacturer is required for a vendor other than Elgato's.
+	Manufacturer string
+	Serial       string
+	FirmwareAP2  string
+
+	// Protocol is "v2" (the default) or "v1", the Mini family's older protocol,
+	// which is not emulated yet.
+	Protocol string
+
+	Keys, Columns, Dials, TouchKeys int
+	KeySize                         int
+	Panel, Strip, Screen            Size
+	Rotated, QuarterTurn            bool
+	KnobPlacement                   string
+	// UnitInfoTail is the unit info report's trailing bytes of unknown meaning.
+	UnitInfoTail []byte
 }
 
-// Neo has no reference dump: the panel size in its unit info is a guess.
-var Neo = Model{
-	ID:        "neo",
-	Name:      "Stream Deck Neo",
-	ProductID: 0x009a,
-	Serial:    "EMU00000000002",
-	Rows:      2,
-	Cols:      4,
-	KeySize:   96,
-	Rotated:   true,
-	Screen:    Size{W: 248, H: 58},
-	TouchKeys: 2,
-	Features:  features(unitInfo(2, 4, 96, 480, 320)),
-}
-
-var MK2 = Model{
-	ID:        "mk2",
-	Name:      "Stream Deck MK.2",
-	ProductID: 0x0080,
-	Serial:    "EMU00000000003",
-	Rows:      3,
-	Cols:      5,
-	KeySize:   72,
-	Rotated:   true,
-	Features:  features(unitInfo(3, 5, 72, 480, 272)),
-}
-
-// The models below have no reference dump. Product ids marked "placeholder"
-// do not belong to a real Elgato product; the others, key sizes, rotation and
-// panel sizes come from open-source protocol descriptions and are unverified.
-
-var XL = Model{
-	ID:        "xl",
-	Name:      "Stream Deck XL",
-	ProductID: 0x006c,
-	Serial:    "EMU00000000004",
-	Rows:      4,
-	Cols:      8,
-	KeySize:   96,
-	Rotated:   true,
-	Features:  features(unitInfo(4, 8, 96, 1024, 600)),
-}
-
-// PlusXL has the Plus's dials and touch strip over a 9x4 key grid and six
-// dials, each of which also presses.
-var PlusXL = Model{
-	ID:          "plus-xl",
-	Name:        "Stream Deck + XL",
-	ProductID:   0x00c6,
-	Serial:      "EMU00000000005",
-	Rows:        4,
-	Cols:        9,
-	KeySize:     120,
-	Dials:       6,
-	QuarterTurn: true,
-	Strip:       Size{W: 1200, H: 100},
-	Features:    features(unitInfo(4, 9, 120, 1200, 760, 0x04, 0x05, 0x01, 0x04, 0x04)),
-}
-
-// Module is the 15 key module, which behaves like the MK.2.
-var Module = Model{
-	ID:        "module",
-	Name:      "Stream Deck Module",
-	ProductID: 0x00b9,
-	Serial:    "EMU00000000006",
-	Rows:      3,
-	Cols:      5,
-	KeySize:   72,
-	Rotated:   true,
-	Features:  features(unitInfo(3, 5, 72, 480, 272)),
-}
-
-// ModuleVert is the module mounted upright.
-var ModuleVert = Model{
-	ID:        "module-vert",
-	Name:      "Stream Deck Module Vertical",
-	ProductID: 0x00b9, // same as Module
-	Serial:    "EMU00000000007",
-	Rows:      5,
-	Cols:      3,
-	KeySize:   72,
-	Rotated:   true,
-	Features:  features(unitInfo(5, 3, 72, 272, 480)),
-}
-
-var Studio = Model{
-	ID:        "studio",
-	Name:      "Stream Deck Studio",
-	ProductID: 0x00aa,
-	Serial:    "EMU00000000008",
-	Rows:      2,
-	Cols:      16,
-	KeySize:   144,
-	Dials:     2,
-	Features:  features(unitInfo(2, 16, 144, 2304, 288)),
-}
-
-// Pedal has three keys and no displays: images sent to it are ignored.
-var Pedal = Model{
-	ID:        "pedal",
-	Name:      "Stream Deck Pedal",
-	ProductID: 0x0086,
-	Serial:    "EMU00000000011",
-	Rows:      1,
-	Cols:      3,
-	Features:  features(unitInfo(1, 3, 0, 0, 0)),
-}
-
-// Galleon100 is experimental: identity and dimensions follow the shared
-// streamdeck-layouts.yml catalogue, but HID reports have no hardware capture.
-var Galleon100 = Model{
-	ID:           "galleon-100",
-	Name:         "Corsair Galleon 100",
-	VendorID:     0x1b1c,
-	Manufacturer: "Corsair",
-	ProductID:    0x2b18,
-	Serial:       "EMU00000000012",
-	// Version metadata from Stream Deck's bundled Corsair K100 MK2 firmware.
-	FirmwareAP2:   "3.06.006",
-	Rows:          4,
-	Cols:          3,
-	KeySize:       120,
-	Dials:         2,
-	KnobPlacement: "above",
-	Strip:         Size{W: 720, H: 384},
-	Features:      features(unitInfo(4, 3, 120, 720, 864, 0x04, 0x05, 0x01, 0x04, 0x04)),
-}
-
-// Models lists the emulated variants in bus order.
-func Models() []Model {
-	return []Model{Plus, Neo, MK2, XL, PlusXL, Module, ModuleVert, Studio, Pedal, Galleon100}
-}
-
-func ModelByID(id string) (Model, bool) {
-	for _, m := range Models() {
-		if m.ID == id {
-			return m, true
+// NewModel validates a Spec and builds the Model it describes.
+func NewModel(s Spec) (Model, error) {
+	switch {
+	case s.ID == "" || s.Name == "":
+		return Model{}, fmt.Errorf("device needs an id and a name")
+	case s.Protocol != "" && s.Protocol != "v1" && s.Protocol != "v2":
+		return Model{}, fmt.Errorf("protocol must be v1 or v2")
+	case s.ProductID == 0 || s.VendorID == 0:
+		return Model{}, fmt.Errorf("device needs a vendor and product id")
+	case s.Keys < 0 || s.Dials < 0 || s.TouchKeys < 0 || s.Dials > 255 || s.TouchKeys > 255:
+		return Model{}, fmt.Errorf("invalid control counts")
+	case s.Keys == 0 && s.Columns != 0, s.Keys > 0 && (s.Columns < 1 || s.Keys%s.Columns != 0):
+		return Model{}, fmt.Errorf("columns %d must evenly divide %d keys", s.Columns, s.Keys)
+	case s.Keys/max(s.Columns, 1) > 255 || s.Columns > 255:
+		return Model{}, fmt.Errorf("key grid is too large")
+	case s.KeySize < 0 || s.KeySize > math.MaxUint16 || (s.Keys > 0 && s.KeySize == 0 && !s.Panel.Empty()):
+		return Model{}, fmt.Errorf("invalid key size")
+	case s.KnobPlacement != "" && s.KnobPlacement != "below" && s.KnobPlacement != "above":
+		return Model{}, fmt.Errorf("knobPlacement must be below or above")
+	case s.VendorID != vendorID && s.Manufacturer == "":
+		return Model{}, fmt.Errorf("manufacturer is required for vendor %#04x", s.VendorID)
+	}
+	for _, size := range []Size{s.Panel, s.Strip, s.Screen} {
+		if size.W < 0 || size.H < 0 || size.W > math.MaxUint16 || size.H > math.MaxUint16 {
+			return Model{}, fmt.Errorf("invalid display size")
 		}
 	}
-	return Model{}, false
+	if s.Protocol == "v1" {
+		return newV1Model(s)
+	}
+	rows := 0
+	if s.Keys > 0 {
+		rows = s.Keys / s.Columns
+	}
+	panel := s.Panel
+	if panel.Empty() {
+		panel = Size{W: s.Columns * s.KeySize, H: rows * s.KeySize}
+	}
+	return Model{
+		ID: s.ID, Name: s.Name, VendorID: s.VendorID, ProductID: s.ProductID,
+		Manufacturer: s.Manufacturer, Serial: s.Serial, FirmwareAP2: s.FirmwareAP2,
+		Rows: rows, Cols: s.Columns, KeySize: s.KeySize,
+		Rotated: s.Rotated, QuarterTurn: s.QuarterTurn,
+		Dials: s.Dials, KnobPlacement: s.KnobPlacement,
+		Strip: s.Strip, Screen: s.Screen, TouchKeys: s.TouchKeys,
+		Features: features(unitInfo(rows, s.Columns, s.KeySize, panel.W, panel.H, s.UnitInfoTail...)),
+	}, nil
 }
 
 // clampUint8 converts a size or count to uint8, saturating at the maximum.
@@ -245,4 +167,20 @@ func clampUint8(n int) uint8 {
 // clampUint16 converts a size or count to uint16, saturating at the maximum.
 func clampUint16(n int) uint16 {
 	return uint16(min(max(n, 0), math.MaxUint16))
+}
+
+// newV1Model builds a Mini family model: keys only, with BMP key images of
+// KeySize pixels and no unit info report.
+func newV1Model(s Spec) (Model, error) {
+	switch {
+	case s.Keys < 1 || s.Keys > v1MaxKeys || s.KeySize < 1:
+		return Model{}, fmt.Errorf("protocol v1 needs 1 to %d keys and a key size", v1MaxKeys)
+	case s.Dials != 0 || s.TouchKeys != 0 || !s.Strip.Empty() || !s.Screen.Empty() || !s.Panel.Empty() || s.QuarterTurn || s.Rotated || s.KnobPlacement != "":
+		return Model{}, fmt.Errorf("protocol v1 devices have only keys, shown upright")
+	}
+	return Model{
+		ID: s.ID, Name: s.Name, Protocol: "v1", VendorID: s.VendorID, ProductID: s.ProductID,
+		Manufacturer: s.Manufacturer, Serial: s.Serial, FirmwareAP2: s.FirmwareAP2,
+		Rows: s.Keys / s.Columns, Cols: s.Columns, KeySize: s.KeySize,
+	}, nil
 }

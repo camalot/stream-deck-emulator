@@ -23,7 +23,7 @@
 | Stream Deck XL | `xl` | 32 клавиши (8x4) |
 | Stream Deck + XL | `plus-xl` | 36 клавиш (9x4), 6 дисков, сенсорная полоса |
 | Stream Deck Module | `module` | 15 клавиш (5x3) |
-| Stream Deck Module Vertical | `module-vert` | 15 клавиш (3x5), такой же идентификатор продукта, как у Module |
+| Stream Deck Module Vertical | `module-15-vert` | 15 клавиш (3x5), такой же идентификатор продукта, как у Module |
 | Stream Deck Studio | `studio` | 32 клавиши (16x2), 2 диска слева и справа |
 | Stream Deck Pedal | `pedal` | 3 клавиши, без экранов |
 
