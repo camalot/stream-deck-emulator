@@ -16,6 +16,9 @@ import (
 //go:embed layouts.yaml
 var bundledLayouts string
 
+//go:embed layouts.schema.json
+var layoutsSchema []byte
+
 type LayoutSource struct {
 	VendorID  uint16 `yaml:"vendorId" json:"vendorId"`
 	ProductID uint16 `yaml:"productId" json:"productId"`
@@ -37,26 +40,74 @@ type LayoutElement struct {
 	GapY    float64 `yaml:"gapY,omitempty" json:"-"`
 }
 
+// LayoutSize is a display size in device pixels.
+type LayoutSize struct {
+	W int `yaml:"w" json:"w"`
+	H int `yaml:"h" json:"h"`
+}
+
+// LayoutDevice carries the USB and protocol data a layout cannot express. Key,
+// dial and touch key counts and the presence of a strip or screen come from the
+// elements; the vendor and product ids come from the layout's source.
+type LayoutDevice struct {
+	Protocol      string     `yaml:"protocol,omitempty"`
+	Columns       int        `yaml:"columns"`
+	KeySize       int        `yaml:"keySize"`
+	Panel         LayoutSize `yaml:"panel,omitempty"`
+	Strip         LayoutSize `yaml:"strip,omitempty"`
+	Screen        LayoutSize `yaml:"screen,omitempty"`
+	Rotated       bool       `yaml:"rotated,omitempty"`
+	QuarterTurn   bool       `yaml:"quarterTurn,omitempty"`
+	KnobPlacement string     `yaml:"knobPlacement,omitempty"`
+	Manufacturer  string     `yaml:"manufacturer,omitempty"`
+	Serial        string     `yaml:"serial,omitempty"`
+	FirmwareAP2   string     `yaml:"firmwareAP2,omitempty"`
+	UnitInfoTail  []byte     `yaml:"unitInfoTail,omitempty"`
+}
+
+// Layout is a browser view. With a Device block it also defines an emulated USB
+// device named by its ID; without one it is another view of the device its
+// source selects. Enabled false hides the entry.
 type Layout struct {
 	ID       string          `yaml:"id" json:"id"`
 	Name     string          `yaml:"name" json:"name"`
+	Enabled  *bool           `yaml:"enabled,omitempty" json:"-"`
 	Source   LayoutSource    `yaml:"source" json:"source"`
+	Device   *LayoutDevice   `yaml:"device,omitempty" json:"-"`
 	SourceID string          `yaml:"-" json:"sourceId"`
 	Width    float64         `yaml:"width" json:"width"`
 	Height   float64         `yaml:"height" json:"height"`
 	Elements []LayoutElement `yaml:"elements" json:"elements"`
 }
 
+func (l Layout) disabled() bool { return l.Enabled != nil && !*l.Enabled }
+
 var layoutID = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 
-// DefaultLayouts returns the stock views and the bundled + XL studio example.
-func DefaultLayouts() ([]Layout, error) {
-	return ParseLayouts(strings.NewReader(bundledLayouts), deck.Models())
+// Catalog is the resolved set of emulated devices, in bus order, and the views
+// of them.
+type Catalog struct {
+	Models  []deck.Model
+	Layouts []Layout
 }
 
-// ParseLayouts rejects unknown devices, incomplete mappings and unsafe geometry
-// before any configuration reaches the browser. It never alters a USB model.
-func ParseLayouts(r io.Reader, models []deck.Model) ([]Layout, error) {
+// DefaultLayouts returns the bundled layouts, unresolved.
+func DefaultLayouts() ([]Layout, error) {
+	return ParseLayouts(strings.NewReader(bundledLayouts))
+}
+
+// DefaultCatalog resolves the bundled layouts.
+func DefaultCatalog() (Catalog, error) {
+	layouts, err := DefaultLayouts()
+	if err != nil {
+		return Catalog{}, err
+	}
+	return Resolve(layouts)
+}
+
+// ParseLayouts decodes one YAML document and checks ids. Everything that needs
+// the other layouts waits for Resolve.
+func ParseLayouts(r io.Reader) ([]Layout, error) {
 	var config struct {
 		Layouts []Layout `yaml:"layouts"`
 	}
@@ -80,35 +131,134 @@ func ParseLayouts(r io.Reader, models []deck.Model) ([]Layout, error) {
 		return nil, fmt.Errorf("layouts: no layouts defined")
 	}
 	seen := map[string]bool{}
-	for i := range config.Layouts {
-		l := &config.Layouts[i]
-		if !layoutID.MatchString(l.ID) || strings.TrimSpace(l.Name) == "" || seen[l.ID] {
-			return nil, fmt.Errorf("layouts: invalid or duplicate id/name %q", l.ID)
+	for _, l := range config.Layouts {
+		if !layoutID.MatchString(l.ID) || seen[l.ID] {
+			return nil, fmt.Errorf("layouts: invalid or duplicate id %q", l.ID)
 		}
 		seen[l.ID] = true
-		m, err := sourceModel(l.Source, models)
-		if err != nil {
-			return nil, fmt.Errorf("layout %q: %w", l.ID, err)
-		}
-		if _, ok := deck.ModelByID(l.ID); ok && l.ID != m.ID {
-			return nil, fmt.Errorf("layout %q: id is reserved for another source device", l.ID)
-		}
-		l.SourceID = m.ID
-		if err := expandLayout(l, m); err != nil {
-			return nil, fmt.Errorf("layout %q: %w", l.ID, err)
+		if !l.disabled() && strings.TrimSpace(l.Name) == "" {
+			return nil, fmt.Errorf("layout %q: name is required", l.ID)
 		}
 	}
 	return config.Layouts, nil
 }
 
+// Resolve rejects unknown devices, incomplete mappings and unsafe geometry
+// before any configuration reaches the browser. Entries with a device block
+// become emulated devices; the rest are views of them. Disabled entries are
+// dropped, along with the views of a disabled device.
+func Resolve(layouts []Layout) (Catalog, error) {
+	var cat Catalog
+	var hidden []Layout
+	var views []Layout
+	serials := map[string]string{}
+	for _, in := range layouts {
+		l := in
+		switch {
+		case l.disabled():
+			if l.Device != nil {
+				hidden = append(hidden, l)
+			}
+			continue
+		case l.Device == nil:
+			views = append(views, l)
+			continue
+		}
+		m, err := deviceModel(l, len(cat.Models)+1)
+		if err != nil {
+			return Catalog{}, fmt.Errorf("layout %q: %w", l.ID, err)
+		}
+		if other, ok := serials[m.Serial]; ok {
+			return Catalog{}, fmt.Errorf("layout %q: serial %q is also used by %q", l.ID, m.Serial, other)
+		}
+		serials[m.Serial] = l.ID
+		l.SourceID = m.ID
+		if err := expandLayout(&l, m); err != nil {
+			return Catalog{}, fmt.Errorf("layout %q: %w", l.ID, err)
+		}
+		cat.Models = append(cat.Models, m)
+		cat.Layouts = append(cat.Layouts, l)
+	}
+	if len(cat.Models) == 0 {
+		return Catalog{}, fmt.Errorf("layouts: no devices enabled")
+	}
+	for _, l := range views {
+		m, err := sourceModel(l.Source, cat.Models)
+		if err != nil {
+			if isHidden(l.Source, hidden) {
+				continue
+			}
+			return Catalog{}, fmt.Errorf("layout %q: %w", l.ID, err)
+		}
+		l.SourceID = m.ID
+		if err := expandLayout(&l, m); err != nil {
+			return Catalog{}, fmt.Errorf("layout %q: %w", l.ID, err)
+		}
+		cat.Layouts = append(cat.Layouts, l)
+	}
+	return cat, nil
+}
+
+// isHidden reports whether a view's source selects a disabled device.
+func isHidden(s LayoutSource, hidden []Layout) bool {
+	for _, h := range hidden {
+		if h.Source.VendorID == s.VendorID && h.Source.ProductID == s.ProductID && (s.ModelID == "" || s.ModelID == h.ID) {
+			return true
+		}
+	}
+	return false
+}
+
+// deviceModel derives a device's counts from the layout's elements and builds
+// its model. index numbers the device for its default serial.
+func deviceModel(l Layout, index int) (deck.Model, error) {
+	d := l.Device
+	spec := deck.Spec{
+		ID: l.ID, Name: l.Name, VendorID: l.Source.VendorID, ProductID: l.Source.ProductID,
+		Manufacturer: d.Manufacturer, Serial: d.Serial, FirmwareAP2: d.FirmwareAP2,
+		Protocol: d.Protocol, Columns: d.Columns, KeySize: d.KeySize,
+		Panel:   deck.Size{W: d.Panel.W, H: d.Panel.H},
+		Rotated: d.Rotated, QuarterTurn: d.QuarterTurn, KnobPlacement: d.KnobPlacement,
+		UnitInfoTail: d.UnitInfoTail,
+	}
+	if spec.Serial == "" {
+		spec.Serial = fmt.Sprintf("EMU%011d", index)
+	}
+	var strip, screen bool
+	for _, e := range l.Elements {
+		count := 1
+		if e.Count != nil {
+			count = *e.Count
+		}
+		end := e.Index + count
+		switch e.Type {
+		case "key":
+			spec.Keys = max(spec.Keys, end)
+		case "dial":
+			spec.Dials = max(spec.Dials, end)
+		case "touchKey":
+			spec.TouchKeys = max(spec.TouchKeys, end)
+		case "strip":
+			strip = true
+		case "screen":
+			screen = true
+		}
+	}
+	if strip != (d.Strip != LayoutSize{}) {
+		return deck.Model{}, fmt.Errorf("device.strip and a strip element must both be present or both absent")
+	}
+	if screen != (d.Screen != LayoutSize{}) {
+		return deck.Model{}, fmt.Errorf("device.screen and a screen element must both be present or both absent")
+	}
+	spec.Strip = deck.Size{W: d.Strip.W, H: d.Strip.H}
+	spec.Screen = deck.Size{W: d.Screen.W, H: d.Screen.H}
+	return deck.NewModel(spec)
+}
+
 func sourceModel(source LayoutSource, models []deck.Model) (deck.Model, error) {
 	var matches []deck.Model
 	for _, m := range models {
-		vid := m.VendorID
-		if vid == 0 {
-			vid = 0x0fd9
-		}
-		if vid == source.VendorID && m.ProductID == source.ProductID && (source.ModelID == "" || source.ModelID == m.ID) {
+		if m.VendorID == source.VendorID && m.ProductID == source.ProductID && (source.ModelID == "" || source.ModelID == m.ID) {
 			matches = append(matches, m)
 		}
 	}
@@ -187,22 +337,31 @@ func expandLayout(l *Layout, m deck.Model) error {
 	return nil
 }
 
-// MergeLayouts allows an external file to replace a bundled view by ID or add
-// new views, while keeping every stock device accessible.
-func MergeLayouts(base, custom []Layout) []Layout {
+// MergeLayouts lets an external file replace a bundled entry by ID, add new
+// entries, or hide a bundled one with `enabled: false`. A disabled custom entry
+// keeps the bundled entry's definition so its views can be hidden with it.
+func MergeLayouts(base, custom []Layout) ([]Layout, error) {
 	result := append([]Layout(nil), base...)
 	for _, l := range custom {
 		found := false
 		for i := range result {
-			if result[i].ID == l.ID {
-				result[i] = l
-				found = true
-				break
+			if result[i].ID != l.ID {
+				continue
 			}
+			found = true
+			if l.disabled() {
+				result[i].Enabled = l.Enabled
+			} else {
+				result[i] = l
+			}
+			break
 		}
 		if !found {
+			if l.disabled() {
+				return nil, fmt.Errorf("layout %q: cannot disable an unknown layout", l.ID)
+			}
 			result = append(result, l)
 		}
 	}
-	return result
+	return result, nil
 }

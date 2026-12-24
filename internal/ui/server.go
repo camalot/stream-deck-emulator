@@ -145,6 +145,12 @@ func Handler(devices []*deck.Device, lk Linker, hosts []string, layouts []Layout
 		}
 		http.ServeFileFS(w, r, assets, "static/index.html")
 	})
+	mux.HandleFunc("GET /layouts.schema.json", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/schema+json")
+		if _, err := w.Write(layoutsSchema); err != nil {
+			log.Printf("ui: write schema: %v", err)
+		}
+	})
 	mux.Handle("GET /static/", http.FileServerFS(assets))
 	mux.Handle("GET /locales/", http.FileServerFS(assets))
 

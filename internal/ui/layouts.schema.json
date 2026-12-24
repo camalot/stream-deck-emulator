@@ -1,0 +1,186 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "layouts.schema.json",
+  "title": "Stream Deck Emulator layouts",
+  "description": "Devices and browser layouts for the Stream Deck Emulator. A layout with a device block defines an emulated USB device; one without it is another view of an existing device. Cross-checks (every control mapped exactly once, no overlaps, shapes inside the canvas, unique serials) are enforced by the emulator at startup.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["layouts"],
+  "properties": {
+    "layouts": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/layout" }
+    }
+  },
+  "$defs": {
+    "usbId": {
+      "description": "A USB id as a number: hex (0x0084) or decimal.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "size": {
+      "description": "A display size in device pixels.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["w", "h"],
+      "properties": {
+        "w": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "h": { "type": "integer", "minimum": 1, "maximum": 65535 }
+      }
+    },
+    "source": {
+      "description": "USB ids of the device a layout defines or shows.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["vendorId", "productId"],
+      "properties": {
+        "vendorId": { "$ref": "#/$defs/usbId" },
+        "productId": { "$ref": "#/$defs/usbId" },
+        "modelId": {
+          "description": "ID of the device layout to pick when several devices share the same USB ids, for example a module and its vertical variant.",
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        }
+      }
+    },
+    "device": {
+      "description": "USB and protocol data a layout cannot express. Key, dial and touch key counts and the presence of a strip or screen come from the elements.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["columns", "keySize"],
+      "properties": {
+        "protocol": {
+          "description": "HID protocol family. Default v2. v1 is the Mini family's older protocol: keys only (no dials, strip, screen or touch keys), BMP key images, no panel, rotated or quarterTurn.",
+          "enum": ["v1", "v2"]
+        },
+        "columns": {
+          "description": "Key columns. Rows are the key count divided by columns, which must divide it evenly.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 255
+        },
+        "keySize": {
+          "description": "Key image edge in pixels. 0 means the device has no key displays.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "panel": {
+          "description": "Panel size reported in the unit info. Defaults to the key grid at keySize.",
+          "$ref": "#/$defs/size"
+        },
+        "strip": {
+          "description": "Touch strip size. Required exactly when a strip element exists.",
+          "$ref": "#/$defs/size"
+        },
+        "screen": {
+          "description": "Info screen size. Required exactly when a screen element exists.",
+          "$ref": "#/$defs/size"
+        },
+        "rotated": {
+          "description": "The host sends key and screen images rotated by 180 degrees.",
+          "type": "boolean"
+        },
+        "quarterTurn": {
+          "description": "The host sends key and strip-region images rotated a quarter turn counter-clockwise.",
+          "type": "boolean"
+        },
+        "knobPlacement": {
+          "description": "Where dials and the strip sit relative to the keys. Default below.",
+          "enum": ["below", "above"]
+        },
+        "manufacturer": {
+          "description": "USB manufacturer string. Required unless the vendor id is Elgato's 0x0fd9.",
+          "type": "string",
+          "minLength": 1
+        },
+        "serial": {
+          "description": "USB serial number. Defaults to EMU plus the device's position; must be unique.",
+          "type": "string",
+          "minLength": 1
+        },
+        "firmwareAP2": {
+          "description": "Application firmware version reported by the device, for example 3.06.006.",
+          "type": "string",
+          "minLength": 1
+        },
+        "unitInfoTail": {
+          "description": "Trailing bytes of the unit info report, of unknown meaning.",
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0, "maximum": 255 }
+        }
+      }
+    },
+    "element": {
+      "description": "A control placed on the canvas. count and columns expand consecutive source indices into a grid.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "x", "y", "width", "height"],
+      "properties": {
+        "type": {
+          "enum": ["key", "dial", "strip", "screen", "touchKey"]
+        },
+        "index": {
+          "description": "Zero-based source index of the first control. Default 0. touchKey indices count separately from keys.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "count": {
+          "description": "Number of consecutive indices. Default 1.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "columns": {
+          "description": "Grid columns for a repeated element. Defaults to count; at most count.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "x": { "type": "number", "minimum": 0, "maximum": 10000 },
+        "y": { "type": "number", "minimum": 0, "maximum": 10000 },
+        "width": { "type": "number", "exclusiveMinimum": 0, "maximum": 10000 },
+        "height": { "type": "number", "exclusiveMinimum": 0, "maximum": 10000 },
+        "gapX": { "type": "number", "minimum": 0 },
+        "gapY": { "type": "number", "minimum": 0 }
+      }
+    },
+    "layout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": {
+          "description": "Unique lowercase letters and numbers separated by hyphens. Used in the kiosk URL; for a layout with a device block it is also the device id.",
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "name": {
+          "description": "Dropdown label. For a device layout it is also the USB product name.",
+          "type": "string",
+          "minLength": 1
+        },
+        "enabled": {
+          "description": "false hides the entry, and with it the views of a hidden device. In a custom file a disabled entry needs only its id.",
+          "type": "boolean"
+        },
+        "source": { "$ref": "#/$defs/source" },
+        "device": { "$ref": "#/$defs/device" },
+        "width": { "type": "number", "exclusiveMinimum": 0, "maximum": 10000 },
+        "height": { "type": "number", "exclusiveMinimum": 0, "maximum": 10000 },
+        "elements": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/element" }
+        }
+      },
+      "if": {
+        "required": ["enabled"],
+        "properties": { "enabled": { "const": false } }
+      },
+      "else": {
+        "required": ["name", "source", "width", "height", "elements"]
+      }
+    }
+  }
+}

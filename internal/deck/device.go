@@ -58,9 +58,12 @@ type Device struct {
 	screenPart  []byte
 	touchColors []int
 	brightness  int
-	keyDown     []bool
-	dialDown    []bool
-	subs        map[chan Event]struct{}
+	// v1 state: partial key images and the sleep timer.
+	v1Parts      []v1Partial
+	sleepSeconds int32
+	keyDown      []bool
+	dialDown     []bool
+	subs         map[chan Event]struct{}
 }
 
 func New(m Model) *Device {
@@ -126,6 +129,7 @@ func (d *Device) clearDisplay() {
 	}
 	d.screen, d.screenPart = nil, nil
 	d.touchColors = make([]int, m.TouchKeys)
+	d.v1Parts = make([]v1Partial, m.Keys())
 }
 
 // releaseInputs forgets held keys and dials. d.mu must be held.
@@ -160,7 +164,7 @@ func (d *Device) Control(s usbip.Setup, out []byte) ([]byte, error) {
 		case descDevice:
 			return d.model.deviceDescriptor(), nil
 		case descConfiguration:
-			return configDescriptor(), nil
+			return d.model.configDesc(), nil
 		case descString:
 			if desc, ok := d.model.stringDescriptor(index); ok {
 				return desc, nil
@@ -169,9 +173,9 @@ func (d *Device) Control(s usbip.Setup, out []byte) ([]byte, error) {
 	case is(reqTypeInterfaceIn, reqGetDescriptor):
 		switch kind {
 		case descHID:
-			return hidDescriptor(), nil
+			return d.model.hidDesc(), nil
 		case descReport:
-			return reportDescriptor, nil
+			return d.model.reportDesc(), nil
 		}
 	case is(reqTypeDeviceIn, reqGetStatus):
 		return make([]byte, lenStatus), nil

@@ -49,16 +49,16 @@ type rig struct {
 func newRig(hosts []string) *rig {
 	r := &rig{devices: map[string]*deck.Device{}, linker: &fakeLinker{ch: make(chan link.Status, 1)}}
 	var list []*deck.Device
-	for _, m := range deck.Models() {
+	cat, err := DefaultCatalog()
+	if err != nil {
+		panic(err)
+	}
+	for _, m := range cat.Models {
 		d := deck.New(m)
 		r.devices[m.ID] = d
 		list = append(list, d)
 	}
-	layouts, err := DefaultLayouts()
-	if err != nil {
-		panic(err)
-	}
-	r.h = Handler(list, r.linker, hosts, layouts)
+	r.h = Handler(list, r.linker, hosts, cat.Layouts)
 	return r
 }
 
@@ -127,7 +127,7 @@ func TestDevices(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != len(deck.Models()) {
+	if len(list) != len(defaultModels(t)) {
 		t.Fatalf("got %d devices", len(list))
 	}
 	plus, neo, mk2 := list[0], list[1], list[2]
@@ -427,7 +427,7 @@ func TestEventsSnapshot(t *testing.T) {
 
 	// A brightness event per model, 2 Neo touch keys, then 3 link statuses.
 	var want []string
-	for _, m := range deck.Models() {
+	for _, m := range defaultModels(t) {
 		want = append(want, m.ID+":brightness")
 		for range m.TouchKeys {
 			want = append(want, m.ID+":touchkey")
@@ -467,4 +467,13 @@ func TestEventsSnapshot(t *testing.T) {
 		}
 		break
 	}
+}
+
+func defaultModels(t *testing.T) []deck.Model {
+	t.Helper()
+	cat, err := DefaultCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cat.Models
 }

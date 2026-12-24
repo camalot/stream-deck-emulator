@@ -1,6 +1,6 @@
 module stream-deck-plus-emulator
 
-go 1.27
+go 1.27.4
 
 tool github.com/tc-hib/go-winres
 
