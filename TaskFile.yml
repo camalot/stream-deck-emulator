@@ -177,3 +177,17 @@ tasks:
     desc: Start the stream deck emulator
     cmds:
       - ./dist/stream-deck-emulator-windows_windows_amd64_v1/stream-deck-emulator.exe -ui 0.0.0.0:8484
+
+  local:install:
+    deps:
+      - build-snapshot
+    desc: Install the stream deck emulator locally
+    cmds:
+      - cp ./dist/stream-deck-emulator-windows_windows_amd64_v1/stream-deck-emulator.exe ~/.local/bin/stream-deck-emulator.exe
+
+  local:run:
+    deps:
+      - local:install
+    desc: Run the locally installed stream deck emulator
+    cmds:
+      - stream-deck-emulator -ui 0.0.0.0:8484
