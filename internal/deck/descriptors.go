@@ -57,8 +57,6 @@ func (m Model) deviceDescriptor() []byte {
 	return append(d, stringManufacturer, stringProduct, stringSerial, numConfigurations)
 }
 
-func hidDescriptor() []byte { return hidDescriptorFor(reportDescriptor) }
-
 func hidDescriptorFor(report []byte) []byte {
 	le := binary.LittleEndian
 	d := []byte{lenHIDDesc, descHID}

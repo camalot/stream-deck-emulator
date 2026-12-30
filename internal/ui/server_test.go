@@ -130,7 +130,25 @@ func TestDevices(t *testing.T) {
 	if len(list) != len(defaultModels(t)) {
 		t.Fatalf("got %d devices", len(list))
 	}
-	plus, neo, mk2 := list[0], list[1], list[2]
+	byID := map[string]deviceInfo{}
+	for _, d := range list {
+		if _, exists := byID[d.ID]; exists {
+			t.Errorf("duplicate device %q", d.ID)
+		}
+		byID[d.ID] = d
+		if d.QuarterTurn != (d.ID == "plus-xl") {
+			t.Errorf("%s: quarter turn %v", d.ID, d.QuarterTurn)
+		}
+	}
+	lookup := func(id string) deviceInfo {
+		t.Helper()
+		d, ok := byID[id]
+		if !ok {
+			t.Fatalf("missing device %q", id)
+		}
+		return d
+	}
+	plus, neo, mk2 := lookup("plus"), lookup("neo"), lookup("mk2")
 	if plus.ID != "plus" || plus.Dials != 4 || plus.Strip == nil || plus.Strip.W != 800 || plus.Screen != nil || plus.Rotated {
 		t.Errorf("plus: %+v", plus)
 	}
@@ -143,11 +161,9 @@ func TestDevices(t *testing.T) {
 	if plus.Link.State != link.Connected {
 		t.Errorf("plus link: %+v", plus.Link)
 	}
-	byID := map[string]deviceInfo{}
-	for _, d := range list {
-		byID[d.ID] = d
-		if d.QuarterTurn != (d.ID == "plus-xl") {
-			t.Errorf("%s: quarter turn %v", d.ID, d.QuarterTurn)
+	for _, id := range []string{"mini", "mini-2022", "mini-discord"} {
+		if m := lookup(id); m.Rows != 2 || m.Cols != 3 || m.KeySize != 80 || m.Dials != 0 {
+			t.Errorf("%s: %+v", id, m)
 		}
 	}
 	if x := byID["plus-xl"]; x.Rows != 4 || x.Cols != 9 || x.Dials != 6 || x.Strip == nil || x.Strip.W != 1200 || x.Screen != nil {

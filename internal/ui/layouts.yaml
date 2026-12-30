@@ -1,29 +1,6 @@
 # yaml-language-server: $schema=layouts.schema.json
+# Append new devices after existing devices to preserve bus IDs and default serials.
 layouts:
-  - id: mini
-    name: Stream Deck Mini
-    source: { vendorId: 0x0fd9, productId: 0x0063 }
-    device: { protocol: v1, columns: 3, keySize: 80 }
-    width: 3.72
-    height: 2.24
-    elements:
-      - { type: key, count: 6, columns: 3, x: 0, y: 0, width: 1, height: 1, gapX: 0.24, gapY: 0.24 }
-  - id: mini-2022
-    name: Stream Deck Mini (2022)
-    source: { vendorId: 0x0fd9, productId: 0x0090 }
-    device: { protocol: v1, columns: 3, keySize: 80 }
-    width: 3.72
-    height: 2.24
-    elements:
-      - { type: key, count: 6, columns: 3, x: 0, y: 0, width: 1, height: 1, gapX: 0.24, gapY: 0.24 }
-  - id: mini-discord
-    name: Stream Deck Mini Discord Edition
-    source: { vendorId: 0x0fd9, productId: 0x00b3 }
-    device: { protocol: v1, columns: 3, keySize: 80 }
-    width: 3.72
-    height: 2.24
-    elements:
-      - { type: key, count: 6, columns: 3, x: 0, y: 0, width: 1, height: 1, gapX: 0.24, gapY: 0.24 }
   - id: plus
     name: Stream Deck +
     source: { vendorId: 0x0fd9, productId: 0x0084 }
@@ -147,6 +124,30 @@ layouts:
       - { type: dial, count: 2, x: 0.47, y: 0, width: 0.8, height: 0.8, gapX: 0.94 }
       - { type: strip, x: 0, y: 1.04, width: 3.48, height: 1.856 }
       - { type: key, count: 12, columns: 3, x: 0, y: 3.136, width: 1, height: 1, gapX: 0.24, gapY: 0.24 }
+  - id: mini
+    name: Stream Deck Mini
+    source: { vendorId: 0x0fd9, productId: 0x0063 }
+    device: { protocol: v1, columns: 3, keySize: 80 }
+    width: 3.72
+    height: 2.24
+    elements:
+      - { type: key, count: 6, columns: 3, x: 0, y: 0, width: 1, height: 1, gapX: 0.24, gapY: 0.24 }
+  - id: mini-2022
+    name: Stream Deck Mini (2022)
+    source: { vendorId: 0x0fd9, productId: 0x0090 }
+    device: { protocol: v1, columns: 3, keySize: 80 }
+    width: 3.72
+    height: 2.24
+    elements:
+      - { type: key, count: 6, columns: 3, x: 0, y: 0, width: 1, height: 1, gapX: 0.24, gapY: 0.24 }
+  - id: mini-discord
+    name: Stream Deck Mini Discord Edition
+    source: { vendorId: 0x0fd9, productId: 0x00b3 }
+    device: { protocol: v1, columns: 3, keySize: 80 }
+    width: 3.72
+    height: 2.24
+    elements:
+      - { type: key, count: 6, columns: 3, x: 0, y: 0, width: 1, height: 1, gapX: 0.24, gapY: 0.24 }
   - id: plus-xl-studio
     name: Stream Deck + XL (Studio layout)
     source: { vendorId: 0x0fd9, productId: 0x00c6 }

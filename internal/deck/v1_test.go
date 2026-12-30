@@ -163,6 +163,60 @@ func TestV1KeyImageRejected(t *testing.T) {
 	checkQuadrants(t, d.KeyImage(3), 80)
 }
 
+func TestV1BMPSignedDimensions(t *testing.T) {
+	d := attached(Mini6)
+	want := quadrantImage(80)
+	bmp := sentBMP(want)
+	stride := (80*3 + 3) &^ 3
+	for y := 0; y < 40; y++ {
+		top := bmp[bmpHeader+y*stride : bmpHeader+(y+1)*stride]
+		bottom := bmp[bmpHeader+(79-y)*stride : bmpHeader+(80-y)*stride]
+		for i := range top {
+			top[i], bottom[i] = bottom[i], top[i]
+		}
+	}
+	binary.LittleEndian.PutUint32(bmp[offBMPH:], 0xffffffb0)
+	got, err := d.decodeBMP(bmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []image.Point{{X: 20, Y: 20}, {X: 60, Y: 20}, {X: 20, Y: 60}, {X: 60, Y: 60}} {
+		if got.At(p.X, p.Y) != want.At(p.X, p.Y) {
+			t.Errorf("pixel %v = %v, want %v", p, got.At(p.X, p.Y), want.At(p.X, p.Y))
+		}
+	}
+	for _, tc := range []struct {
+		name   string
+		offset int
+		value  uint32
+	}{
+		{"negative width", offBMPW, 0xffffffb0},
+		{"minimum height", offBMPH, 0x80000000},
+		{"maximum height", offBMPH, 0x7fffffff},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			invalid := bytes.Clone(bmp)
+			binary.LittleEndian.PutUint32(invalid[tc.offset:], tc.value)
+			if _, err := d.decodeBMP(invalid); err == nil {
+				t.Fatal("invalid dimensions accepted")
+			}
+		})
+	}
+}
+
+func TestV1BMPRejectsOversizedImage(t *testing.T) {
+	d := New(Model{KeySize: 65535})
+	bmp := make([]byte, bmpHeader)
+	copy(bmp, "BM")
+	binary.LittleEndian.PutUint32(bmp[offBMPW:], 65535)
+	binary.LittleEndian.PutUint32(bmp[offBMPH:], 65535)
+	binary.LittleEndian.PutUint32(bmp[offBMPData:], bmpHeader)
+	binary.LittleEndian.PutUint16(bmp[offBMPBits:], 24)
+	if _, err := d.decodeBMP(bmp); err == nil {
+		t.Fatal("truncated oversized BMP accepted")
+	}
+}
+
 func TestV1Input(t *testing.T) {
 	d := attached(Mini6)
 	if err := d.SetKey(1, true); err != nil {
@@ -239,6 +293,20 @@ func TestV1Features(t *testing.T) {
 	setFeature(d, 0x0b, 0xa2, 0x2c, 0x01, 0, 0) // 300 seconds
 	if r := getFeature(d, 0xa3); r[0] != 0xa3 || r[1] != 4 || binary.LittleEndian.Uint32(r[2:]) != 300 {
 		t.Errorf("sleep %x", r)
+	}
+}
+
+func TestV1SleepBitPatterns(t *testing.T) {
+	d := attached(Mini6)
+	for _, value := range []uint32{0, 300, 0x7fffffff, 0x80000000, 0xffffffff} {
+		report := make([]byte, v1FeatureReportSize)
+		report[0], report[1] = v1FeatureCommand, v1CmdSleep
+		binary.LittleEndian.PutUint32(report[v1OffSleep:], value)
+		setFeature(d, report...)
+		got := getFeature(d, v1FeatureSleepGet)
+		if got[1] != 4 || binary.LittleEndian.Uint32(got[v1OffSleepValue:]) != value {
+			t.Errorf("sleep %#x returned %x", value, got)
+		}
 	}
 }
 

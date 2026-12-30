@@ -109,10 +109,10 @@ func (d *Device) v1FeatureReport(id uint8) ([]byte, bool) {
 		copy(r[v1OffText:], d.model.Serial)
 	case v1FeatureSleepGet:
 		d.mu.Lock()
-		sleep := d.sleepSeconds
+		sleep := d.sleepBits
 		d.mu.Unlock()
 		r[v1OffSleepLen] = 4
-		binary.LittleEndian.PutUint32(r[v1OffSleepValue:], uint32(sleep))
+		binary.LittleEndian.PutUint32(r[v1OffSleepValue:], sleep)
 	default:
 		return nil, false
 	}
@@ -141,7 +141,7 @@ func (d *Device) v1SetFeature(data []byte) {
 			return
 		case data[0] == v1FeatureCommand && cmd == v1CmdSleep && len(data) >= v1OffSleep+4:
 			d.mu.Lock()
-			d.sleepSeconds = int32(binary.LittleEndian.Uint32(data[v1OffSleep:]))
+			d.sleepBits = binary.LittleEndian.Uint32(data[v1OffSleep:])
 			d.mu.Unlock()
 			return
 		}
@@ -235,28 +235,32 @@ func (d *Device) decodeBMP(b []byte) (image.Image, error) {
 	if len(b) < bmpHeader || b[0] != 'B' || b[1] != 'M' {
 		return nil, fmt.Errorf("not a BMP")
 	}
-	w, h := int(int32(le.Uint32(b[offBMPW:]))), int(int32(le.Uint32(b[offBMPH:])))
+	var dimensions struct{ Width, Height int32 }
+	if _, err := binary.Decode(b[offBMPW:offBMPH+4], le, &dimensions); err != nil {
+		return nil, fmt.Errorf("invalid BMP dimensions: %w", err)
+	}
+	w, h := int64(dimensions.Width), int64(dimensions.Height)
 	topDown := h < 0
 	if topDown {
 		h = -h
 	}
 	bits := int(le.Uint16(b[offBMPBits:]))
-	if w != size || h != size || (bits != 24 && bits != 32) {
+	if w != int64(size) || h != int64(size) || (bits != 24 && bits != 32) {
 		return nil, fmt.Errorf("expected a %dx%d 24 or 32 bit BMP, got %dx%d, %d bit", size, size, w, h, bits)
 	}
 	bytesPerPixel := bits / 8
-	stride := (w*bytesPerPixel + 3) &^ 3
+	stride := (size*bytesPerPixel + 3) &^ 3
 	offset := int(le.Uint32(b[offBMPData:]))
-	if offset < bmpHeader || offset+stride*h > len(b) {
+	if offset < bmpHeader || int64(offset)+int64(stride)*int64(size) > int64(len(b)) {
 		return nil, fmt.Errorf("truncated BMP")
 	}
 	upright := image.NewNRGBA(image.Rect(0, 0, size, size))
-	for y := range h {
+	for y := range size {
 		row := y
 		if !topDown {
-			row = h - 1 - y
+			row = size - 1 - y
 		}
-		for x := range w {
+		for x := range size {
 			p := b[offset+row*stride+x*bytesPerPixel:]
 			i := upright.PixOffset(y, x)
 			upright.Pix[i], upright.Pix[i+1], upright.Pix[i+2], upright.Pix[i+3] = p[2], p[1], p[0], 0xff

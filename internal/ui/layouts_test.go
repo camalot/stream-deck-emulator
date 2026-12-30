@@ -221,8 +221,23 @@ func TestDisabledDevices(t *testing.T) {
 
 func TestBundledDeviceIdentity(t *testing.T) {
 	byID := map[string]deck.Model{}
-	for _, m := range defaultModels(t) {
+	models := defaultModels(t)
+	for _, m := range models {
 		byID[m.ID] = m
+	}
+	previous := []string{
+		"plus", "neo", "mk2", "xl", "plus-xl", "module-15", "module-15-vert",
+		"module-6", "module-6-vert", "module-32", "module-32-vert", "studio",
+		"pedal", "galleon-100",
+	}
+	if len(models) < len(previous) {
+		t.Fatalf("got %d bundled devices, want at least %d", len(models), len(previous))
+	}
+	for i, id := range previous {
+		m := models[i]
+		if m.ID != id || m.Serial != fmt.Sprintf("EMU%011d", i+1) {
+			t.Errorf("bus position %d: %s (%s), want %s (EMU%011d)", i+1, m.ID, m.Serial, id, i+1)
+		}
 	}
 	plus := byID["plus"]
 	if want := []byte{2, 4, 120, 0, 120, 0, 0x20, 3, 0xe0, 1, 4, 5, 1, 4, 4}; !bytes.Equal(plus.Features[0x08], want) {
@@ -258,8 +273,17 @@ func TestMergeLayouts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != len(base)+1 || got[0].Name != "Custom Plus" || got[len(got)-1].ID != "custom-plus" || base[0].Name == "Custom Plus" {
+	if len(got) != len(base)+1 || got[len(got)-1].ID != "custom-plus" {
 		t.Fatalf("merge changed base or lost layouts: %v", got)
+	}
+	for i, original := range base {
+		if original.ID == "plus" {
+			if original.Name == "Custom Plus" || got[i].ID != "plus" || got[i].Name != "Custom Plus" {
+				t.Errorf("replacement changed base or position: original %+v, merged %+v", original, got[i])
+			}
+		} else if got[i].ID != original.ID || got[i].Name != original.Name {
+			t.Errorf("unrelated layout changed at %d: %+v", i, got[i])
+		}
 	}
 }
 
@@ -291,9 +315,18 @@ func TestProtocolV1(t *testing.T) {
 	for _, m := range defaultModels(t) {
 		byID[m.ID] = m
 	}
-	for id, rc := range map[string][2]int{"module-6": {2, 3}, "module-6-vert": {3, 2}} {
+	for id, tc := range map[string]struct {
+		productID  uint16
+		rows, cols int
+	}{
+		"module-6":      {0x00b8, 2, 3},
+		"module-6-vert": {0x00b8, 3, 2},
+		"mini":          {0x0063, 2, 3},
+		"mini-2022":     {0x0090, 2, 3},
+		"mini-discord":  {0x00b3, 2, 3},
+	} {
 		m, ok := byID[id]
-		if !ok || m.Protocol != "v1" || m.ProductID != 0x00b8 || m.Rows != rc[0] || m.Cols != rc[1] || m.KeySize != 80 || m.Features != nil {
+		if !ok || m.Protocol != "v1" || m.ProductID != tc.productID || m.Rows != tc.rows || m.Cols != tc.cols || m.KeySize != 80 || m.Features != nil {
 			t.Errorf("%s: %+v", id, m)
 		}
 	}

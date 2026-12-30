@@ -59,11 +59,11 @@ type Device struct {
 	touchColors []int
 	brightness  int
 	// v1 state: partial key images and the sleep timer.
-	v1Parts      []v1Partial
-	sleepSeconds int32
-	keyDown      []bool
-	dialDown     []bool
-	subs         map[chan Event]struct{}
+	v1Parts   []v1Partial
+	sleepBits uint32 // Raw signed sleep duration for lossless report round-tripping.
+	keyDown   []bool
+	dialDown  []bool
+	subs      map[chan Event]struct{}
 }
 
 func New(m Model) *Device {

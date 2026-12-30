@@ -22,6 +22,9 @@ It is built for plugin developers who do not own every model.
 | Stream Deck MK.2 | `mk2` | 15 keys |
 | Stream Deck XL | `xl` | 32 keys (8x4) |
 | Stream Deck + XL | `plus-xl` | 36 keys (9x4), 6 dials, touch strip |
+| Stream Deck Mini | `mini` | 6 keys (3x2), v1 protocol |
+| Stream Deck Mini (2022) | `mini-2022` | 6 keys (3x2), v1 protocol |
+| Stream Deck Mini Discord Edition | `mini-discord` | 6 keys (3x2), v1 protocol |
 | Stream Deck Module (6 Keys) | `module-6` | 6 keys (3x2), v1 (Mini) protocol |
 | Stream Deck Module (6 Keys) Vertical | `module-6-vert` | 6 keys (2x3), v1 (Mini) protocol, same product id as Module (6 Keys) |
 | Stream Deck Module (15 Keys) | `module-15` | 15 keys (5x3) |
@@ -32,7 +35,7 @@ It is built for plugin developers who do not own every model.
 | Stream Deck Pedal | `pedal` | 3 keys, no displays |
 | Corsair Galleon 100 (experimental) | `galleon-100` | 12 keys (3x4), 2 dials above a 720x384 touchscreen |
 
-Most models speak the v2 protocol. The 6-key modules use the Mini family's v1 protocol (BMP key images, 65 byte input report), implemented from [Elgato's HID documentation](https://docs.elgato.com/streamdeck/hid/mini) and not compared with a real device. The original 15-key Stream Deck's v1 variant is not emulated yet.
+Most models speak the v2 protocol. The Mini models and 6-key modules use the Mini family's v1 protocol (BMP key images, 65 byte input report), implemented from [Elgato's HID documentation](https://docs.elgato.com/streamdeck/hid/mini) and not compared with a real device. The original 15-key Stream Deck's v1 variant is not emulated yet.
 
 ## Features
 
@@ -345,5 +348,13 @@ bin\emulator.exe
 
 Run the Go tests with `go test ./...`. With Node.js 22.12 or newer, run the browser layout tests with `node --test internal/ui/deck.test.mjs`.
 To test kiosk sizing in Chromium, set `CHROME_BIN` to a Chromium executable and run `node --test internal/ui/kiosk.test.mjs`.
+
+GoReleaser builds embed Windows icons, the application manifest, and release version
+information using the pinned `goversioninfo` Go tool. The resource settings and
+icon are in `winres/`; ordinary `go build` does not generate release resources.
+Pushing a `v*` tag runs CI and publishes a GoReleaser release. The Release workflow
+can also be run manually with **dry_run** enabled (the default) to build an
+unpublished snapshot and download its artifacts. Disable **dry_run** only when
+running the workflow against a version tag to publish it.
 
 </details>
