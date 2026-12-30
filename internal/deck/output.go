@@ -11,6 +11,10 @@ import (
 
 // Out handles an output report: a chunk of a key image, of a touch strip region or of the info screen.
 func (d *Device) Out(_ uint32, data []byte) {
+	if d.model.v1() {
+		d.v1Out(data)
+		return
+	}
 	if len(data) < minOutputReport || data[0] != reportIDOutput {
 		log.Printf("deck: %s: output report %s", d.model.ID, hexPrefix(data))
 		return

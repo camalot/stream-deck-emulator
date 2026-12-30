@@ -43,7 +43,7 @@ func dumpPlus() []byte {
 	fmt.Fprintf(&b, "info %+v\n", d.Info())
 	line("device", d.model.deviceDescriptor())
 	line("config", configDescriptor())
-	line("hid", hidDescriptor())
+	line("hid", d.model.hidDesc())
 	line("report", reportDescriptor)
 	for i := uint8(stringLangIDs); i <= stringSerial; i++ {
 		s, _ := d.model.stringDescriptor(i)

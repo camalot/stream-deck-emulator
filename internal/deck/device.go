@@ -3,6 +3,7 @@
 package deck
 
 import (
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"image"
@@ -57,9 +58,12 @@ type Device struct {
 	screenPart  []byte
 	touchColors []int
 	brightness  int
-	keyDown     []bool
-	dialDown    []bool
-	subs        map[chan Event]struct{}
+	// v1 state: partial key images and the sleep timer.
+	v1Parts   []v1Partial
+	sleepBits uint32 // Raw signed sleep duration for lossless report round-tripping.
+	keyDown   []bool
+	dialDown  []bool
+	subs      map[chan Event]struct{}
 }
 
 func New(m Model) *Device {
@@ -79,7 +83,7 @@ func (d *Device) Model() Model { return d.model }
 func (d *Device) Info() usbip.Info {
 	return usbip.Info{
 		Speed:              usbip.SpeedHigh,
-		VendorID:           vendorID,
+		VendorID:           d.model.usbVendorID(),
 		ProductID:          d.model.ProductID,
 		BCDDevice:          bcdDevice,
 		ConfigurationValue: configValue,
@@ -125,6 +129,7 @@ func (d *Device) clearDisplay() {
 	}
 	d.screen, d.screenPart = nil, nil
 	d.touchColors = make([]int, m.TouchKeys)
+	d.v1Parts = make([]v1Partial, m.Keys())
 }
 
 // releaseInputs forgets held keys and dials. d.mu must be held.
@@ -147,7 +152,9 @@ func (d *Device) drain() {
 func (d *Device) Control(s usbip.Setup, out []byte) ([]byte, error) {
 	// wValue carries a type in the high byte and an index or id in the low
 	// byte for both descriptor and report requests.
-	kind, index := uint8(s.Value>>8), uint8(s.Value)
+	var value [2]byte
+	binary.BigEndian.PutUint16(value[:], s.Value)
+	kind, index := value[0], value[1]
 	is := func(requestType, request uint8) bool {
 		return s.RequestType == requestType && s.Request == request
 	}
@@ -157,7 +164,7 @@ func (d *Device) Control(s usbip.Setup, out []byte) ([]byte, error) {
 		case descDevice:
 			return d.model.deviceDescriptor(), nil
 		case descConfiguration:
-			return configDescriptor(), nil
+			return d.model.configDesc(), nil
 		case descString:
 			if desc, ok := d.model.stringDescriptor(index); ok {
 				return desc, nil
@@ -166,9 +173,9 @@ func (d *Device) Control(s usbip.Setup, out []byte) ([]byte, error) {
 	case is(reqTypeInterfaceIn, reqGetDescriptor):
 		switch kind {
 		case descHID:
-			return hidDescriptor(), nil
+			return d.model.hidDesc(), nil
 		case descReport:
-			return reportDescriptor, nil
+			return d.model.reportDesc(), nil
 		}
 	case is(reqTypeDeviceIn, reqGetStatus):
 		return make([]byte, lenStatus), nil

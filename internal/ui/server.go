@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"image/png"
+	"log"
 	"mime"
 	"net/http"
 	"slices"
@@ -36,9 +37,15 @@ const maxInputBytes = 1024
 
 func init() {
 	// The Windows registry can map these extensions to the wrong type.
-	mime.AddExtensionType(".js", "text/javascript; charset=utf-8")
-	mime.AddExtensionType(".css", "text/css; charset=utf-8")
-	mime.AddExtensionType(".json", "application/json")
+	for ext, typ := range map[string]string{
+		".js":   "text/javascript; charset=utf-8",
+		".css":  "text/css; charset=utf-8",
+		".json": "application/json",
+	} {
+		if err := mime.AddExtensionType(ext, typ); err != nil {
+			log.Printf("ui: register %s type: %v", ext, err)
+		}
+	}
 }
 
 // Linker is the connection side of the API.
@@ -50,25 +57,27 @@ type Linker interface {
 }
 
 type deviceInfo struct {
-	ID          string      `json:"id"`
-	Name        string      `json:"name"`
-	Rows        int         `json:"rows"`
-	Cols        int         `json:"cols"`
-	KeySize     int         `json:"keySize"`
-	Rotated     bool        `json:"rotated"`
-	QuarterTurn bool        `json:"quarterTurn"`
-	Dials       int         `json:"dials"`
-	Strip       *deck.Size  `json:"strip"`
-	Screen      *deck.Size  `json:"screen"`
-	TouchKeys   int         `json:"touchKeys"`
-	Link        link.Status `json:"link"`
+	ID            string      `json:"id"`
+	Name          string      `json:"name"`
+	Rows          int         `json:"rows"`
+	Cols          int         `json:"cols"`
+	KeySize       int         `json:"keySize"`
+	Rotated       bool        `json:"rotated"`
+	QuarterTurn   bool        `json:"quarterTurn"`
+	Dials         int         `json:"dials"`
+	KnobPlacement string      `json:"knobPlacement,omitempty"`
+	Strip         *deck.Size  `json:"strip"`
+	Screen        *deck.Size  `json:"screen"`
+	TouchKeys     int         `json:"touchKeys"`
+	Link          link.Status `json:"link"`
 }
 
 func describe(m deck.Model, status link.Status) deviceInfo {
 	info := deviceInfo{
 		ID: m.ID, Name: m.Name, Rows: m.Rows, Cols: m.Cols, KeySize: m.KeySize,
 		Rotated: m.Rotated, Dials: m.Dials, TouchKeys: m.TouchKeys, Link: status,
-		QuarterTurn: m.QuarterTurn,
+		QuarterTurn:   m.QuarterTurn,
+		KnobPlacement: m.KnobPlacement,
 	}
 	if !m.Strip.Empty() {
 		info.Strip = &m.Strip
@@ -93,10 +102,14 @@ type input struct {
 
 // Handler serves the UI for devices. hosts lists the Host header values the
 // server answers to; nil accepts any.
-func Handler(devices []*deck.Device, lk Linker, hosts []string) http.Handler {
+func Handler(devices []*deck.Device, lk Linker, hosts []string, layouts []Layout) http.Handler {
 	byID := map[string]*deck.Device{}
 	for _, d := range devices {
 		byID[d.Model().ID] = d
+	}
+	byLayout := map[string]Layout{}
+	for _, l := range layouts {
+		byLayout[l.ID] = l
 	}
 	// device resolves the {id} path value and answers 404 itself if there
 	// is no such device.
@@ -114,13 +127,29 @@ func Handler(devices []*deck.Device, lk Linker, hosts []string) http.Handler {
 		}
 		w.Header().Set("Content-Type", contentType)
 		w.Header().Set("Cache-Control", "no-store")
-		w.Write(data)
+		if _, err := w.Write(data); err != nil {
+			log.Printf("ui: write image: %v", err)
+		}
 	}
 
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFileFS(w, r, assets, "static/index.html")
+	})
+	mux.HandleFunc("GET /kiosk/{id}", func(w http.ResponseWriter, r *http.Request) {
+		l, ok := byLayout[r.PathValue("id")]
+		if !ok || byID[l.SourceID] == nil {
+			fail(w, http.StatusNotFound, codeUnknownDevice)
+			return
+		}
+		http.ServeFileFS(w, r, assets, "static/index.html")
+	})
+	mux.HandleFunc("GET /layouts.schema.json", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/schema+json")
+		if _, err := w.Write(layoutsSchema); err != nil {
+			log.Printf("ui: write schema: %v", err)
+		}
 	})
 	mux.Handle("GET /static/", http.FileServerFS(assets))
 	mux.Handle("GET /locales/", http.FileServerFS(assets))
@@ -133,6 +162,15 @@ func Handler(devices []*deck.Device, lk Linker, hosts []string) http.Handler {
 		list := make([]deviceInfo, 0, len(devices))
 		for _, d := range devices {
 			list = append(list, describe(d.Model(), statuses[d.Model().ID]))
+		}
+		writeJSON(w, http.StatusOK, list)
+	})
+	mux.HandleFunc("GET /api/layouts", func(w http.ResponseWriter, _ *http.Request) {
+		list := make([]Layout, 0, len(layouts))
+		for _, l := range layouts {
+			if byID[l.SourceID] != nil {
+				list = append(list, l)
+			}
 		}
 		writeJSON(w, http.StatusOK, list)
 	})
@@ -162,7 +200,9 @@ func Handler(devices []*deck.Device, lk Linker, hosts []string) http.Handler {
 		}
 		w.Header().Set("Content-Type", "image/png")
 		w.Header().Set("Cache-Control", "no-store")
-		png.Encode(w, strip)
+		if err := png.Encode(w, strip); err != nil {
+			log.Printf("ui: encode strip: %v", err)
+		}
 	})
 
 	mux.HandleFunc("GET /api/devices/{id}/screen", func(w http.ResponseWriter, r *http.Request) {
@@ -254,5 +294,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(v)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		log.Printf("ui: write json: %v", err)
+	}
 }

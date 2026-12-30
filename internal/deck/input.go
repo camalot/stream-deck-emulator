@@ -13,6 +13,15 @@ func (d *Device) SetKey(key int, down bool) error {
 		return ErrInput
 	}
 	d.keyDown[key] = down
+	if d.model.v1() {
+		r := make([]byte, v1InputReportSize)
+		r[0] = reportIDInput
+		for i, v := range d.keyDown {
+			r[1+i] = boolByte(v)
+		}
+		d.enqueue(r)
+		return nil
+	}
 	r := newInputReport(inputKeys, len(d.keyDown))
 	for i, v := range d.keyDown {
 		r[inputHeader+i] = boolByte(v)
@@ -42,7 +51,7 @@ func (d *Device) RotateDial(dial int, ticks int8) error {
 		return ErrInput
 	}
 	r := d.newDialReport(dialRotate)
-	r[offDialValues+dial] = byte(ticks)
+	r[offDialValues+dial] = byte(int(ticks) & 0xff)
 	d.send(r)
 	return nil
 }
@@ -72,7 +81,7 @@ func newInputReport(kind byte, payload int) []byte {
 	r := make([]byte, inputReportSize)
 	r[0] = reportIDInput
 	r[offInputKind] = kind
-	binary.LittleEndian.PutUint16(r[offInputLength:], uint16(payload))
+	binary.LittleEndian.PutUint16(r[offInputLength:], clampUint16(payload))
 	return r
 }
 

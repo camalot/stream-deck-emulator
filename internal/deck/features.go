@@ -3,6 +3,9 @@ package deck
 import "log"
 
 func (d *Device) featureReport(id uint8) ([]byte, bool) {
+	if d.model.v1() {
+		return d.v1FeatureReport(id)
+	}
 	r := make([]byte, featureReportSize)
 	r[0] = id
 	firmware := func(version string) {
@@ -14,9 +17,13 @@ func (d *Device) featureReport(id uint8) ([]byte, bool) {
 	case featureFirmwareLD:
 		firmware(firmwareLD)
 	case featureFirmwareAP2:
-		firmware(firmwareAP2)
+		version := d.model.FirmwareAP2
+		if version == "" {
+			version = firmwareAP2
+		}
+		firmware(version)
 	case featureSerial:
-		r[offSerialLength] = byte(len(d.model.Serial))
+		r[offSerialLength] = clampUint8(len(d.model.Serial))
 		copy(r[offSerial:], d.model.Serial)
 	case featureFirmwareAP1:
 		firmware(firmwareAP1)
@@ -32,6 +39,10 @@ func (d *Device) featureReport(id uint8) ([]byte, bool) {
 
 // setFeature handles a feature report written by the host: a command.
 func (d *Device) setFeature(data []byte) {
+	if d.model.v1() {
+		d.v1SetFeature(data)
+		return
+	}
 	if len(data) > offCommand && data[0] == reportIDCommand {
 		cmd, args := data[offCommand], data[offCommandArgs:]
 		switch {

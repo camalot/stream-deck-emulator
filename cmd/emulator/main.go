@@ -34,16 +34,11 @@ var (
 )
 
 func main() {
-	models := deck.Models()
-	ids := make([]string, len(models))
-	for i, m := range models {
-		ids[i] = m.ID
-	}
-
 	usbipAddr := flag.String("usbip", "127.0.0.1:3240", "USB/IP listen address")
 	uiAddr := flag.String("ui", "127.0.0.1:8484", "web UI listen address")
 	cliPath := flag.String("usbip-cli", "", "path of the usbip client (default: PATH, then the usbip-win2 install directory)")
-	connect := flag.String("connect", "", "comma-separated models to connect at start: "+strings.Join(ids, ", "))
+	connect := flag.String("connect", "", "comma-separated device ids to connect at start (see the layouts YAML for the available ids)")
+	layoutPath := flag.String("layouts", "", "YAML file adding or replacing browser and kiosk layouts")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
 
@@ -52,6 +47,15 @@ func main() {
 		return
 	}
 
+	catalog, err := loadCatalog(*layoutPath)
+	if err != nil {
+		log.Fatal(err)
+	}
+	models, layouts := catalog.Models, catalog.Layouts
+	ids := make([]string, len(models))
+	for i, m := range models {
+		ids[i] = m.ID
+	}
 	auto, err := parseConnect(*connect, ids)
 	if err != nil {
 		log.Fatal(err)
@@ -90,7 +94,11 @@ func main() {
 	srv.OnSession = mgr.SessionChanged
 
 	go func() { log.Fatal(srv.Serve(usbipLn)) }()
-	go func() { log.Fatal(http.Serve(uiLn, ui.Handler(devices, mgr, uiHosts(uiBound)))) }()
+	uiServer := &http.Server{
+		Handler:           ui.Handler(devices, mgr, uiHosts(uiBound), layouts),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	go func() { log.Fatal(uiServer.Serve(uiLn)) }()
 
 	log.Printf("USB/IP on %s", usbipBound)
 	log.Printf("UI on http://%s", uiBound)
@@ -104,7 +112,9 @@ func main() {
 		log.Print("usbip client not found: attach devices by hand, the UI shows the command")
 	}
 	for _, id := range auto {
-		mgr.Connect(id)
+		if err := mgr.Connect(id); err != nil {
+			log.Printf("connect %s: %v", id, err)
+		}
 	}
 
 	stop := make(chan os.Signal, 1)
@@ -117,8 +127,41 @@ func main() {
 	}()
 	// Detach cleanly so the host does not keep stale virtual devices.
 	for _, id := range ids {
-		mgr.Disconnect(id)
+		if err := mgr.Disconnect(id); err != nil {
+			log.Printf("disconnect %s: %v", id, err)
+		}
 	}
+}
+
+// loadCatalog resolves the bundled layouts merged with the optional file at
+// path, which adds, replaces or disables entries by id.
+func loadCatalog(path string) (ui.Catalog, error) {
+	layouts, err := ui.DefaultLayouts()
+	if err != nil {
+		return ui.Catalog{}, err
+	}
+	if path != "" {
+		f, err := os.Open(path) // #nosec G304 -- The operator explicitly selects the configuration file via -layouts.
+		if err != nil {
+			return ui.Catalog{}, fmt.Errorf("-layouts: %w", err)
+		}
+		custom, parseErr := ui.ParseLayouts(f)
+		closeErr := f.Close()
+		if parseErr != nil {
+			return ui.Catalog{}, fmt.Errorf("-layouts %q: %w", path, parseErr)
+		}
+		if closeErr != nil {
+			return ui.Catalog{}, fmt.Errorf("-layouts %q: %w", path, closeErr)
+		}
+		if layouts, err = ui.MergeLayouts(layouts, custom); err != nil {
+			return ui.Catalog{}, fmt.Errorf("-layouts %q: %w", path, err)
+		}
+	}
+	catalog, err := ui.Resolve(layouts)
+	if err != nil && path != "" {
+		err = fmt.Errorf("-layouts %q: %w", path, err)
+	}
+	return catalog, err
 }
 
 // parseConnect splits the -connect value into model ids, dropping blanks

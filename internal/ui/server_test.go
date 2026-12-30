@@ -49,12 +49,16 @@ type rig struct {
 func newRig(hosts []string) *rig {
 	r := &rig{devices: map[string]*deck.Device{}, linker: &fakeLinker{ch: make(chan link.Status, 1)}}
 	var list []*deck.Device
-	for _, m := range deck.Models() {
+	cat, err := DefaultCatalog()
+	if err != nil {
+		panic(err)
+	}
+	for _, m := range cat.Models {
 		d := deck.New(m)
 		r.devices[m.ID] = d
 		list = append(list, d)
 	}
-	r.h = Handler(list, r.linker, hosts)
+	r.h = Handler(list, r.linker, hosts, cat.Layouts)
 	return r
 }
 
@@ -95,16 +99,56 @@ func TestIndex(t *testing.T) {
 	}
 }
 
+func TestTitleReloadLink(t *testing.T) {
+	r := newRig([]string{testHost})
+	for _, path := range []string{"/", "/kiosk/plus"} {
+		rec := r.do("GET", path, "")
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `<h1 class="title"><a href="">`) {
+			t.Errorf("%s: missing title reload link, status %d", path, rec.Code)
+		}
+	}
+}
+
+func TestKiosk(t *testing.T) {
+	r := newRig([]string{testHost})
+	rec := r.do("GET", "/kiosk/plus", "")
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `id="stage"`) {
+		t.Errorf("known device: status %d", rec.Code)
+	}
+	rec = r.do("GET", "/kiosk/nope", "")
+	if rec.Code != 404 || errorCode(t, rec) != codeUnknownDevice {
+		t.Errorf("unknown device: status %d body %q", rec.Code, rec.Body.String())
+	}
+}
+
 func TestDevices(t *testing.T) {
 	rec := newRig([]string{testHost}).do("GET", "/api/devices", "")
 	var list []deviceInfo
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != len(deck.Models()) {
+	if len(list) != len(defaultModels(t)) {
 		t.Fatalf("got %d devices", len(list))
 	}
-	plus, neo, mk2 := list[0], list[1], list[2]
+	byID := map[string]deviceInfo{}
+	for _, d := range list {
+		if _, exists := byID[d.ID]; exists {
+			t.Errorf("duplicate device %q", d.ID)
+		}
+		byID[d.ID] = d
+		if d.QuarterTurn != (d.ID == "plus-xl") {
+			t.Errorf("%s: quarter turn %v", d.ID, d.QuarterTurn)
+		}
+	}
+	lookup := func(id string) deviceInfo {
+		t.Helper()
+		d, ok := byID[id]
+		if !ok {
+			t.Fatalf("missing device %q", id)
+		}
+		return d
+	}
+	plus, neo, mk2 := lookup("plus"), lookup("neo"), lookup("mk2")
 	if plus.ID != "plus" || plus.Dials != 4 || plus.Strip == nil || plus.Strip.W != 800 || plus.Screen != nil || plus.Rotated {
 		t.Errorf("plus: %+v", plus)
 	}
@@ -117,11 +161,9 @@ func TestDevices(t *testing.T) {
 	if plus.Link.State != link.Connected {
 		t.Errorf("plus link: %+v", plus.Link)
 	}
-	byID := map[string]deviceInfo{}
-	for _, d := range list {
-		byID[d.ID] = d
-		if d.QuarterTurn != (d.ID == "plus-xl") {
-			t.Errorf("%s: quarter turn %v", d.ID, d.QuarterTurn)
+	for _, id := range []string{"mini", "mini-2022", "mini-discord"} {
+		if m := lookup(id); m.Rows != 2 || m.Cols != 3 || m.KeySize != 80 || m.Dials != 0 {
+			t.Errorf("%s: %+v", id, m)
 		}
 	}
 	if x := byID["plus-xl"]; x.Rows != 4 || x.Cols != 9 || x.Dials != 6 || x.Strip == nil || x.Strip.W != 1200 || x.Screen != nil {
@@ -132,6 +174,9 @@ func TestDevices(t *testing.T) {
 	}
 	if s := byID["studio"]; s.Rows != 2 || s.Cols != 16 || s.Dials != 2 || s.Strip != nil || s.Screen != nil {
 		t.Errorf("studio: %+v", s)
+	}
+	if g := byID["galleon-100"]; g.Rows != 4 || g.Cols != 3 || g.Dials != 2 || g.KnobPlacement != "above" || g.Strip == nil || *g.Strip != (deck.Size{W: 720, H: 384}) || g.Screen != nil || g.TouchKeys != 0 {
+		t.Errorf("galleon-100: %+v", g)
 	}
 }
 
@@ -398,7 +443,7 @@ func TestEventsSnapshot(t *testing.T) {
 
 	// A brightness event per model, 2 Neo touch keys, then 3 link statuses.
 	var want []string
-	for _, m := range deck.Models() {
+	for _, m := range defaultModels(t) {
 		want = append(want, m.ID+":brightness")
 		for range m.TouchKeys {
 			want = append(want, m.ID+":touchkey")
@@ -438,4 +483,13 @@ func TestEventsSnapshot(t *testing.T) {
 		}
 		break
 	}
+}
+
+func defaultModels(t *testing.T) []deck.Model {
+	t.Helper()
+	cat, err := DefaultCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cat.Models
 }
