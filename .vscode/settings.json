@@ -1,0 +1,27 @@
+{
+  "workspaceTasks.enabledTaskTypes": {
+    "ant": false,
+    "ruby": false,
+    "bitbucket": false,
+    "cake": false,
+    "composer": false,
+    "cmake": false,
+    "cargo": false,
+    "cargo-make": false,
+    "deno": false,
+    "gitlab-ci": false,
+    "gradle": false,
+    "grunt": false,
+    "gulp": false,
+    "jupyter": false,
+    "just": false,
+    "make": false,
+    "msbuild": false,
+    "maven": false,
+    "mise": false,
+    "pipenv": false,
+    "poe": false,
+    "poetry": false,
+    "rake": false
+  }
+}
