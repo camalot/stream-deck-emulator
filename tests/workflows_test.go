@@ -20,7 +20,7 @@ type workflowStep struct {
 }
 
 type workflowJob struct {
-	Needs    string
+	Needs    any
 	Uses     string
 	Steps    []workflowStep
 	Strategy struct {
@@ -87,7 +87,7 @@ func TestReleaseWorkflowGates(t *testing.T) {
 		!strings.HasPrefix(stepNamed(t, codeql, "Analyze CodeQL").Uses, "github/codeql-action/analyze@") {
 		t.Fatal("CodeQL must initialize and analyze")
 	}
-	for _, name := range []string{"Check Go formatting", "Build", "Test Go", "Test Node"} {
+	for _, name := range []string{"Check Go formatting", "Build", "Test Go", "Test Node", "Test web UI"} {
 		stepNamed(t, test, name)
 	}
 
@@ -99,7 +99,8 @@ func TestReleaseWorkflowGates(t *testing.T) {
 	if !ok || input.Type != "boolean" || !input.Default {
 		t.Fatal("manual release must default to a dry run")
 	}
-	if release.Jobs["check"].Uses != "./.github/workflows/ci.yml" || release.Jobs["release"].Needs != "check" {
+	needs, _ := release.Jobs["release"].Needs.([]any)
+	if release.Jobs["checks"].Uses != "$/.github/workflows/ci.yml" || !slices.Contains(needs, any("checks")) {
 		t.Fatal("release must wait for reusable CI")
 	}
 	job := release.Jobs["release"]

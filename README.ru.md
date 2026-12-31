@@ -136,6 +136,6 @@ go build -trimpath -o bin/emulator.exe ./cmd/emulator
 bin\emulator.exe
 ```
 
-Тесты Go запускаются командой `go test ./...`. Для тестов браузерной раскладки нужен Node.js 22.12 или новее: `node --test internal/ui/deck.test.mjs`.
+Тесты Go запускаются командой `go test ./...`. Для тестов веб-интерфейса нужен Node.js 22.12 или новее: модульные тесты запускаются командой `node --test`, браузерные (Playwright) — командами `npm ci`, `npx playwright install chromium` и `npx playwright test`.
 
 </details>

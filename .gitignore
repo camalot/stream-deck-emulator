@@ -20,6 +20,10 @@
 
 rsrc_*.syso
 
+node_modules/
+test-results/
+playwright-report/
+
 dumps/
 docs/
 brand/

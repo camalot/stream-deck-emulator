@@ -12,20 +12,8 @@ on:
 permissions: {}
 
 jobs:
-  spelling:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - name: Check spelling
-        uses: crate-ci/typos@v1.53.0
-
   checks:
-    needs: spelling
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -36,20 +24,22 @@ jobs:
       - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
+      - name: Check spelling
+        uses: crate-ci/typos@v1.53.0
       - name: Lint
         uses: golangci/golangci-lint-action@v10.0.0
+        env:
+          GOOS: windows
         with:
           version: latest
       - name: Vet
-        shell: pwsh
+        env:
+          GOOS: windows
         run: go vet ./...
       - name: Check vulnerabilities
-        shell: pwsh
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@latest
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & "$(go env GOPATH)\bin\govulncheck.exe" ./...
-          exit $LASTEXITCODE
+          GOOS=windows "$(go env GOPATH)/bin/govulncheck" ./...
 
   codeql:
     needs: checks
@@ -93,7 +83,7 @@ jobs:
 
   test:
     needs: codeql
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -107,20 +97,22 @@ jobs:
         with:
           node-version-file: '.nvmrc'
       - name: Check Go formatting
-        shell: pwsh
         run: |
-          $unformatted = gofmt -l .
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ($unformatted) {
-            $unformatted
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "$unformatted"
             exit 1
-          }
+          fi
       - name: Build
-        shell: pwsh
+        env:
+          GOOS: windows
         run: go build ./...
       - name: Test Go
-        shell: pwsh
         run: go test ./... -coverprofile=coverage.out
       - name: Test Node
-        shell: pwsh
         run: node --test
+      - name: Test web UI
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npx playwright test

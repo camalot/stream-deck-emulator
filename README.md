@@ -338,16 +338,21 @@ not a failure to encode the PNG.
 <summary>Building from source</summary>
 
 Building requires Go 1.27 or higher.
-Running the browser tests also requires Node.js 22.12 or higher:
-`node --test`. No npm packages are needed.
+Running the web UI tests also requires Node.js 22.12 or higher.
 
 ```
 go build -trimpath -o bin/emulator.exe ./cmd/emulator
 bin\emulator.exe
 ```
 
-Run the Go tests with `go test ./...`. With Node.js 22.12 or newer, run the browser layout tests with `node --test internal/ui/deck.test.mjs`.
-To test kiosk sizing in Chromium, set `CHROME_BIN` to a Chromium executable and run `node --test internal/ui/kiosk.test.mjs`.
+Run the Go tests with `go test ./...` and the JavaScript unit tests with `node --test`.
+The browser tests use Playwright:
+
+```
+npm ci
+npx playwright install chromium
+npx playwright test
+```
 
 GoReleaser builds embed Windows icons, the application manifest, and release version
 information using the pinned `goversioninfo` Go tool. The resource settings and

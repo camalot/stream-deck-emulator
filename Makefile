@@ -27,6 +27,9 @@ vet:
 test:
 	go test ./...
 	node --test
+	npm ci
+	npx playwright install chromium
+	npx playwright test
 
 check: vet test
 
