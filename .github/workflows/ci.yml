@@ -12,7 +12,19 @@ on:
 permissions: {}
 
 jobs:
+  spelling:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check spelling
+        uses: crate-ci/typos@v1.53.0
+
   checks:
+    needs: spelling
     runs-on: windows-latest
     permissions:
       contents: read
@@ -24,8 +36,6 @@ jobs:
       - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
-      - name: Check spelling
-        uses: crate-ci/typos@v1.53.0
       - name: Lint
         uses: golangci/golangci-lint-action@v10.0.0
         with:
